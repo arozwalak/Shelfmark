@@ -54,7 +54,9 @@ private struct StartView: View {
       registry: catalog,
       browser: catalog,
       search: catalog,
-      scanner: SourceScanner(walker: FileSystemWalker(), writer: catalog, enrichers: []),
+      scanner: SourceScanner(
+        walker: FileSystemWalker(), writer: catalog,
+        enrichers: [FingerprintEnricher(SampleFingerprinter())]),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
       dataFolder: dataFolder)
   }
