@@ -70,6 +70,10 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
         t.column("nameKey")
       }
     }
+    migrator.registerMigration("v3") { db in
+      // The duplicate reader groups by size and fingerprint.
+      try db.create(indexOn: "entry", columns: ["size", "fingerprint"])
+    }
     return migrator
   }
 

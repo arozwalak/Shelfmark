@@ -9,7 +9,7 @@ struct PendingScan {
 }
 
 /// The screen that the detail column shows.
-enum Screen { case browse, search }
+enum Screen { case browse, search, duplicates }
 
 /// The state of the window and the actions of the user.
 ///
@@ -35,6 +35,8 @@ final class AppModel {
   private let registry: any SourceRegistry
   private let browser: any CatalogBrowser
   private let search: any CatalogSearch
+  private let duplicates: any DuplicateReader
+  private let hasher: any FullHasher
   private let scanner: SourceScanner
   private let identifier: SourceIdentifier
   /// The store of the preview files.
@@ -44,12 +46,15 @@ final class AppModel {
 
   init(
     registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
+    duplicates: any DuplicateReader, hasher: any FullHasher,
     scanner: SourceScanner, identifier: SourceIdentifier, dataFolder: URL,
     previews: any PreviewStore
   ) {
     self.registry = registry
     self.browser = browser
     self.search = search
+    self.duplicates = duplicates
+    self.hasher = hasher
     self.scanner = scanner
     self.identifier = identifier
     self.dataFolder = dataFolder
@@ -177,6 +182,46 @@ final class AppModel {
     let search = search
     return Task.detached(executorPreference: executor) {
       try search.search(query, limit: limit, offset: offset)
+    }
+  }
+
+  /// Starts one page of the duplicate groups off the main thread. The caller cancels the task.
+  func duplicateGroupsTask(
+    minimumSize: Int64, limit: Int, offset: Int
+  ) -> Task<[DuplicateGroup], any Error> {
+    let duplicates = duplicates
+    return Task.detached(executorPreference: executor) {
+      try duplicates.duplicateGroups(minimumSize: minimumSize, limit: limit, offset: offset)
+    }
+  }
+
+  /// Starts one verification with a full hash of each copy, away from the main thread.
+  ///
+  /// The roots are a snapshot. A volume that connects during the hash reads stays
+  /// offline in this verification.
+  func verifyTask(_ group: DuplicateGroup) -> Task<VerificationResult, any Error> {
+    let roots = roots
+    let verifier = DuplicateVerifier(hasher: hasher, rootOf: { roots[$0] })
+    return Task.detached(executorPreference: executor) { try verifier.verify(group) }
+  }
+
+  /// Starts the check of which groups the user can verify now, away from the main thread.
+  ///
+  /// The check stats one file per copy. It runs once per page load. It is a
+  /// snapshot, not a live state.
+  func eligibilitiesTask(_ groups: [DuplicateGroup]) -> Task<[Bool], any Error> {
+    let roots = roots
+    return Task.detached(executorPreference: executor) {
+      groups.map { Self.isEligible($0, roots: roots) }
+    }
+  }
+
+  private nonisolated static func isEligible(
+    _ group: DuplicateGroup, roots: [Int64: URL]
+  ) -> Bool {
+    !group.copies.isEmpty && group.copies.allSatisfy { copy in
+      guard let root = roots[copy.entry.sourceID] else { return false }
+      return DuplicateVerifier.hashableURL(of: copy, under: root) != nil
     }
   }
 

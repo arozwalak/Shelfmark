@@ -68,6 +68,8 @@ private struct StartView: View {
       registry: catalog,
       browser: catalog,
       search: catalog,
+      duplicates: catalog,
+      hasher: SHA256FullHasher(),
       scanner: SourceScanner(
         walker: FileSystemWalker(), writer: catalog,
         enrichers: [
@@ -82,6 +84,7 @@ private struct StartView: View {
 private struct MainView: View {
   @Bindable var model: AppModel
   @State private var search = SearchModel()
+  @State private var duplicates = DuplicatesModel()
 
   private static var volumeEvents: some Publisher<Notification, Never> {
     let center = NSWorkspace.shared.notificationCenter
@@ -100,6 +103,7 @@ private struct MainView: View {
         switch model.screen {
         case .browse: BrowserView(model: model)
         case .search: SearchView(model: model, search: search)
+        case .duplicates: DuplicatesView(model: model, duplicates: duplicates)
         }
       }
       .alert(
@@ -120,6 +124,7 @@ private struct MainView: View {
       Picker("Screen", selection: $model.screen) {
         Text("Browse").tag(Screen.browse)
         Text("Search").tag(Screen.search)
+        Text("Duplicates").tag(Screen.duplicates)
       }
       .pickerStyle(.segmented)
     }

@@ -2,6 +2,12 @@ import ShelfmarkCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The item of the sidebar that the user selects.
+enum SidebarItem: Hashable {
+  case source(Int64)
+  case duplicates
+}
+
 /// The list of sources, with the actions for them.
 struct SidebarView: View {
   @Bindable var model: AppModel
@@ -9,12 +15,17 @@ struct SidebarView: View {
   @State private var sourceToRemove: Source?
 
   var body: some View {
-    List(selection: $model.selectedID) {
+    List(selection: selection) {
       Section("Sources") {
         ForEach(model.sources) { source in
           SourceRow(model: model, source: source)
+            .tag(SidebarItem.source(source.id))
             .contextMenu { actions(for: source) }
         }
+      }
+      Section {
+        Label("Duplicates", systemImage: "square.on.square")
+          .tag(SidebarItem.duplicates)
       }
     }
     .toolbar {
@@ -42,6 +53,26 @@ struct SidebarView: View {
     } message: { _ in
       Text("This removes catalog data only. Shelfmark does not change the files of the source.")
     }
+  }
+
+  /// Joins the sidebar selection with the selected source and the duplicates screen.
+  private var selection: Binding<SidebarItem?> {
+    Binding(
+      get: {
+        if model.screen == .duplicates { return .duplicates }
+        return model.selectedID.map { SidebarItem.source($0) }
+      },
+      set: { item in
+        switch item {
+        case .some(.duplicates):
+          model.screen = .duplicates
+        case .some(.source(let id)):
+          model.selectedID = id
+          if model.screen == .duplicates { model.screen = .browse }
+        case .none:
+          model.selectedID = nil
+        }
+      })
   }
 
   @ViewBuilder

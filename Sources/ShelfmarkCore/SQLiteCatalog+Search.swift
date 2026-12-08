@@ -137,39 +137,51 @@ extension SQLiteCatalog: CatalogSearch {
       guard !rows.isEmpty else { return }
 
       let entries = rows.map(Self.entry)
-      var parents: [Int64: (parentID: Int64?, name: String)] = [:]
-      let chain = try Row.fetchAll(
-        db,
-        sql: """
-          WITH RECURSIVE chain(id, parentID, name) AS (
-            SELECT id, parentID, name FROM entry
-            WHERE id IN (\(Self.placeholders(entries.count)))
-            UNION ALL
-            SELECT parent.id, parent.parentID, parent.name
-            FROM entry parent JOIN chain ON parent.id = chain.parentID
-          )
-          SELECT id, parentID, name FROM chain
-          """,
-        arguments: StatementArguments(entries.map(\.id)))
-      for row in chain {
-        parents[row["id"]] = (row["parentID"], row["name"])
-      }
-
+      let paths = try Self.paths(db, of: entries)
       hits = rows.enumerated().map { index, row in
         let entry = entries[index]
-        // The path joins the names from the root, so a walk must reverse them.
-        var components = [entry.name]
-        var current = entry.parentID
-        while let id = current, let parent = parents[id] {
-          components.append(parent.name)
-          current = parent.parentID
-        }
         return SearchHit(
-          entry: entry, sourceName: row["sourceName"],
-          path: components.reversed().joined(separator: "/"))
+          entry: entry, sourceName: row["sourceName"], path: paths[entry.id] ?? entry.name)
       }
     }
     return hits
+  }
+
+  /// Gives the path of every entry from its source root, for example `a/b/c.txt`.
+  ///
+  /// The parents must be in the same scan as the entry. A parent that the
+  /// catalog does not hold stops the path at the deepest known name.
+  static func paths(_ db: Database, of entries: [Entry]) throws -> [Int64: String] {
+    var paths: [Int64: String] = [:]
+    guard !entries.isEmpty else { return paths }
+    var parents: [Int64: (parentID: Int64?, name: String)] = [:]
+    let chain = try Row.fetchAll(
+      db,
+      sql: """
+        WITH RECURSIVE chain(id, parentID, name) AS (
+          SELECT id, parentID, name FROM entry
+          WHERE id IN (\(Self.placeholders(entries.count)))
+          UNION ALL
+          SELECT parent.id, parent.parentID, parent.name
+          FROM entry parent JOIN chain ON parent.id = chain.parentID
+        )
+        SELECT id, parentID, name FROM chain
+        """,
+      arguments: StatementArguments(entries.map(\.id)))
+    for row in chain {
+      parents[row["id"]] = (row["parentID"], row["name"])
+    }
+    for entry in entries {
+      // The path joins the names from the root, so a walk must reverse them.
+      var components = [entry.name]
+      var current = entry.parentID
+      while let id = current, let parent = parents[id] {
+        components.append(parent.name)
+        current = parent.parentID
+      }
+      paths[entry.id] = components.reversed().joined(separator: "/")
+    }
+    return paths
   }
 
   private static func placeholders(_ count: Int) -> String {
