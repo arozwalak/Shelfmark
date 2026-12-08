@@ -6,6 +6,8 @@ public enum LocationError: Error, Equatable {
   case networkVolume
   /// The folder has content. The move copies into an empty folder only.
   case notEmpty
+  /// The URL is the catalog folder, or a file or folder in it.
+  case insideCatalog
 }
 
 /// The move found two different copies of a file. It never publishes data of this kind.
@@ -40,6 +42,19 @@ private func isEmptyFolder(_ url: URL) -> Bool {
     return true
   }
   return names.isEmpty
+}
+
+/// Tells if `url` is a safe place to write an export of the catalog.
+///
+/// The export must not go into the catalog folder, and not onto the database file of
+/// the catalog: an export with the name `catalog.sqlite` there destroys the database.
+public func validateExportTarget(_ url: URL, catalogFolder: URL) throws {
+  // The links can show a different path of the same folder, as `/var` for `/private/var`.
+  let target = url.resolvingSymlinksInPath().path
+  let folder = catalogFolder.resolvingSymlinksInPath().path
+  guard target != folder, !target.hasPrefix(folder + "/") else {
+    throw LocationError.insideCatalog
+  }
 }
 
 /// Copies the catalog folder `from` to the folder `to`, and then removes `from`.

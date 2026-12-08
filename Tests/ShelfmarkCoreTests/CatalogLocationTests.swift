@@ -50,6 +50,29 @@ struct CatalogLocationTests {
     try validateCatalogFolder(root.appending(path: "target"), volumes: volumes)
   }
 
+  @Test func exportRefusesTheCatalogFolderAndEverythingInsideIt() throws {
+    let folder = try makeTree(["previews/": 0])
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let files = FileManager.default
+
+    // The database file of the catalog, a subfolder, and a link to the folder.
+    let database = folder.appending(path: "catalog.sqlite")
+    let inside = folder.appending(path: "previews")
+    let link = files.temporaryDirectory.appending(path: "shelfmark-link-\(UUID().uuidString)")
+    try files.createSymbolicLink(at: link, withDestinationURL: folder)
+    defer { try? files.removeItem(at: link) }
+
+    for url in [database, inside, link] {
+      #expect(throws: LocationError.insideCatalog) {
+        try validateExportTarget(url, catalogFolder: folder)
+      }
+    }
+    // A place outside the catalog folder is good.
+    try validateExportTarget(
+      files.temporaryDirectory.appending(path: "export-\(UUID().uuidString).sqlite"),
+      catalogFolder: folder)
+  }
+
   @Test func moveKeepsDatabaseAndPreviews() throws {
     let files = FileManager.default
     let from = try makeTree(["previews/ab/s1.png": 8, "previews/ab/s2.png": 12])

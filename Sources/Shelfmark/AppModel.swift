@@ -257,8 +257,17 @@ final class AppModel {
   }
 
   /// Writes a snapshot of the live database to `url`. The reader gets consistent data.
+  ///
+  /// The file cannot go into the catalog folder: a save with the name of the database
+  /// there removes the live database.
   func exportCatalog(to url: URL) {
     guard refuseBusy("Shelfmark cannot export the catalog") else { return }
+    do {
+      try validateExportTarget(url, catalogFolder: dataFolder)
+    } catch {
+      show(error, "Shelfmark cannot export the catalog")
+      return
+    }
     Task {
       do {
         let exporter = exporter
@@ -292,7 +301,6 @@ final class AppModel {
       try validateCatalogFolder(url, volumes: volumes)
       // The check runs again: a scan can have started in the last moments.
       guard scans.isEmpty, removing.isEmpty, maintenance == 0 else { throw BusyError() }
-      try validateCatalogFolder(url, volumes: volumes)
       for scan in scans.values { scan.cancel() }
       // New scans cannot start: `moving` is true. Wait for the work that runs now.
       while !scans.isEmpty || !removing.isEmpty || maintenance > 0 {
@@ -300,16 +308,28 @@ final class AppModel {
       }
       let folder = dataFolder
       try await background { try ShelfmarkCore.moveCatalog(from: folder, to: url) }
-      let closer = closer
-      try await background { try closer.close() }
-      saveLocation(url)
-      awaitingRelaunch = true
+      await finishMove(to: url)
     } catch is CancellationError {
       moving = false
     } catch {
       show(error, "Shelfmark cannot move the catalog")
       moving = false
     }
+  }
+
+  /// Ends the move: the copy is in the new place, the old files are gone.
+  ///
+  /// A failure after the move cannot undo it. The app warns, keeps the new location,
+  /// and still shows the quit prompt.
+  private func finishMove(to url: URL) async {
+    do {
+      let closer = closer
+      try await background { try closer.close() }
+    } catch {
+      show(error, "Shelfmark closes the catalog uncleanly")
+    }
+    saveLocation(url)
+    awaitingRelaunch = true
   }
 
   /// Stops a catalog change while a scan, a removal, or a move is running. It shows why.
@@ -435,6 +455,8 @@ final class AppModel {
       "The folder is not empty. Shelfmark moves the catalog into an empty folder only."
     case LocationError.networkVolume:
       "The folder is on a network volume. Shelfmark keeps the catalog on this Mac."
+    case LocationError.insideCatalog:
+      "The export cannot go into the catalog folder. Choose a place outside it."
     case is MoveInsideError:
       "The new folder is inside the old catalog folder. Choose a folder outside it."
     case MoveError.verificationFailed:
