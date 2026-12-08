@@ -128,7 +128,7 @@ public struct SourceScanner: Sendable {
 /// Makes a file URL that has the same bytes as `path`.
 ///
 /// Other URL initializers change the bytes of some names.
-private func byteExactURL(_ path: String, isDirectory: Bool) -> URL {
+func byteExactURL(_ path: String, isDirectory: Bool) -> URL {
   path.withCString {
     URL(fileURLWithFileSystemRepresentation: $0, isDirectory: isDirectory, relativeTo: nil)
   }
