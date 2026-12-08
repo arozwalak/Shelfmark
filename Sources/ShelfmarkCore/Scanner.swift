@@ -75,9 +75,13 @@ public struct SourceScanner: Sendable {
         unreadable.append(path)
       case .entry(let item):
         var entry = NewEntry(walked: item)
-        // A read of a dataless file downloads it.
-        if !enrichers.isEmpty, !item.isFolder, !item.isSymlink, !item.isDataless {
-          try enrich(&entry, source: source, root: root, previous: &previous)
+        if !item.isFolder, !item.isSymlink {
+          // A read of a dataless file downloads it. Thus the scan uses the stored data.
+          if item.isDataless {
+            try keepStoredData(&entry, previous: &previous)
+          } else if !enrichers.isEmpty {
+            try enrich(&entry, source: source, root: root, previous: &previous)
+          }
         }
         batch.append(entry)
         if item.isFolder {
@@ -99,6 +103,15 @@ public struct SourceScanner: Sendable {
     }
     return ScanReport(
       files: totals.files, folders: totals.folders, bytes: totals.bytes, unreadable: unreadable)
+  }
+
+  /// Copies the data of the last finished scan to a file that did not change.
+  private func keepStoredData(_ entry: inout NewEntry, previous: inout PreviousFiles) throws {
+    guard let file = try previous.file(entry.walked),
+      file.size == entry.walked.size, file.modified == entry.walked.modified
+    else { return }
+    entry.fingerprint = file.fingerprint
+    entry.previewKey = file.previewKey
   }
 
   private func enrich(

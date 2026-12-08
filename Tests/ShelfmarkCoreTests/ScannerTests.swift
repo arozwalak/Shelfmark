@@ -181,6 +181,42 @@ struct ScannerTests {
     #expect(spy.calls.first?.source == world.source)
   }
 
+  /// The cloud provider can remove the contents of a file. The stored data must stay.
+  @Test(arguments: [true, false])
+  func keepsDataOfUnchangedDatalessFile(hasEnrichers: Bool) throws {
+    let world = try World()
+    defer { world.remove() }
+    try world.scanEnrichedFile()
+    let spy = SpyEnricher()
+
+    try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(file("f", 1, dataless: true, modified: firstDate))
+      },
+      enrichers: hasEnrichers ? [spy] : [])
+
+    let stored = try world.firstEntry()
+    #expect(stored.fingerprint == Data([9]))
+    #expect(stored.previewKey == "key-1")
+    #expect(spy.calls.isEmpty)
+  }
+
+  @Test(arguments: [(Int64(2), firstDate), (Int64(1), firstDate + 1)])
+  func dropsDataOfChangedDatalessFile(size: Int64, modified: Date) throws {
+    let world = try World()
+    defer { world.remove() }
+    try world.scanEnrichedFile()
+
+    try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(file("f", size, dataless: true, modified: modified))
+      })
+
+    let stored = try world.firstEntry()
+    #expect(stored.fingerprint == nil)
+    #expect(stored.previewKey == nil)
+  }
+
   /// A subsequent enricher can use the data of an earlier one.
   @Test func appliesEnrichersInOrderAndStoresResult() throws {
     let world = try World()
@@ -281,17 +317,20 @@ struct ScannerTests {
 
 // MARK: - Helpers
 
+private let firstDate = Date(timeIntervalSince1970: 1_765_200_000.123_456_789)
+
 private func dir(_ path: String) -> WalkEvent {
   .entry(WalkedEntry(relativePath: path, name: lastName(path), isFolder: true))
 }
 
 private func file(
-  _ path: String, _ size: Int64, symlink: Bool = false, dataless: Bool = false
+  _ path: String, _ size: Int64, symlink: Bool = false, dataless: Bool = false,
+  modified: Date? = nil
 ) -> WalkEvent {
   .entry(
     WalkedEntry(
       relativePath: path, name: lastName(path), isSymlink: symlink, isDataless: dataless,
-      size: size))
+      size: size, modified: modified))
 }
 
 /// Splits the bytes, because `Character` rules can join `/` to a combining mark.
@@ -343,6 +382,17 @@ private struct World {
   /// Finishes a scan that finds one file with the name `old`.
   func scanOldData() throws {
     try scan(FakeWalker { _, _, visit in try visit(file("old", 1)) })
+  }
+
+  /// Finishes a scan that stores a fingerprint and a preview key for the file `f`.
+  func scanEnrichedFile() throws {
+    try scan(
+      FakeWalker { _, _, visit in try visit(file("f", 1, modified: firstDate)) },
+      enrichers: [FingerprintStub(), PreviewKeyStub()])
+  }
+
+  func firstEntry() throws -> Entry {
+    try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
   }
 
   func rootNames() throws -> [String] {
