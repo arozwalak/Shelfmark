@@ -56,6 +56,20 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       try db.create(indexOn: "entry", columns: ["scanID", "parentID", "name"])
       try db.create(indexOn: "entry", columns: ["size"])
     }
+    migrator.registerMigration("v2") { db in
+      // v1 rows store `other` for every type. Classify them from their extension.
+      let classify = DatabaseFunction("typeGroup", argumentCount: 1, pure: true) { values in
+        values.first.flatMap(String.fromDatabaseValue).map { typeGroup(forExtension: $0).rawValue }
+      }
+      db.add(function: classify)
+      try db.execute(sql: "UPDATE entry SET typeGroup = typeGroup(ext)")
+      // The search needs the names of the v1 rows in the index too.
+      try db.create(virtualTable: "entry_fts", using: FTS5()) { t in
+        t.tokenizer = FTS5TokenizerDescriptor(components: ["trigram"])
+        t.synchronize(withTable: "entry")
+        t.column("nameKey")
+      }
+    }
     return migrator
   }
 
@@ -161,10 +175,11 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
             ?? Self.folderID(db, scanID: scanID, path: parentPath)
           folders[parentPath] = parentID
         }
+        let ext = Self.nameKey((item.name as NSString).pathExtension)
         try insert.execute(arguments: [
           scanID, parentID, item.name, Self.nameKey(item.name), item.isFolder, item.size,
           item.created?.timeIntervalSince1970, item.modified?.timeIntervalSince1970,
-          Self.nameKey((item.name as NSString).pathExtension), TypeGroup.other.rawValue,
+          ext, typeGroup(forExtension: ext).rawValue,
           item.fileID.map { Int64(bitPattern: $0) }, entry.fingerprint, entry.previewKey,
         ])
         if item.isFolder {
@@ -278,7 +293,7 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
     }
   }
 
-  private static func entry(_ row: Row) -> Entry {
+  static func entry(_ row: Row) -> Entry {
     Entry(
       id: row["id"], sourceID: row["sourceID"], parentID: row["parentID"], name: row["name"],
       isFolder: row["isFolder"], size: row["size"],

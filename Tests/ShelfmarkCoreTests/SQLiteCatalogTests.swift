@@ -229,7 +229,7 @@ struct SQLiteCatalogTests {
 
     let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
     #expect(stored.ext == "jpg")
-    #expect(stored.typeGroup == .other)
+    #expect(stored.typeGroup == .image)
     #expect(stored.fileID == UInt64.max)
     #expect(stored.fingerprint == Data([7]))
     #expect(stored.previewKey == "07")
