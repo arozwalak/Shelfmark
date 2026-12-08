@@ -261,10 +261,11 @@ struct PreviewTests {
     #expect(try catalog.previewKeys() == ["aa01", "dd01"])
   }
 
-  /// The last scan stored an unchanged dataless file with a preview key that the store
-  /// does not have. The rescan keeps the stored fingerprint, drops the dead key and
-  /// remakes the preview. The fingerprinter does not read the dataless file again.
-  @Test func remakesThePreviewOfUnchangedDatalessFile() throws {
+  /// The last scan stored an unchanged dataless file whose preview key has no file in
+  /// the store. The rescan keeps the stored fingerprint and the dead key. The enrichers
+  /// do not run: a read of a dataless file downloads it. The key stays dead until the
+  /// file is local or changed.
+  @Test func keepsTheDeadPreviewKeyOfUnchangedDatalessFile() throws {
     let folder = try makeTree(["root/": 0])
     defer { try? FileManager.default.removeItem(at: folder) }
     let store = FolderPreviewStore(folder: folder.appending(path: "previews"))
@@ -290,17 +291,16 @@ struct PreviewTests {
             modified: modified)))
       },
       writer: catalog,
-      enrichers: [FingerprintEnricher(SampleFingerprinter()), PreviewEnricher(maker: maker, store: store)],
-      previewStore: store)
+      enrichers: [FingerprintEnricher(SampleFingerprinter()), PreviewEnricher(maker: maker, store: store)])
     try scanner.scan(source, root: folder.appending(path: "root"), progress: { _ in })
 
     let stored = try #require(
       try catalog.children(sourceID: source.id, parentID: nil).first)
     #expect(stored.fingerprint == fingerprint)
-    #expect(stored.previewKey == Self.hex(fingerprint))
-    #expect(maker.calls == 1)
-    #expect(store.contains(Self.hex(fingerprint)))
-    #expect(!store.contains(storedKey))
+    #expect(stored.previewKey == storedKey)
+    // The maker did not run. Thus the scan read no file content.
+    #expect(maker.calls == 0)
+    #expect(!store.contains(Self.hex(fingerprint)))
   }
 }
 

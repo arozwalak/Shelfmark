@@ -52,7 +52,7 @@ final class AppModel {
   /// Ends the use of the catalog before the app quits.
   private let closer: any CatalogCloser
   /// Remembers the folder of the catalog for the next launch.
-  private let saveLocation: (URL) -> Void
+  private let saveLocation: @Sendable (URL) -> Void
   /// The store of the preview files.
   let previews: any PreviewStore
   private let dataFolder: URL
@@ -62,7 +62,8 @@ final class AppModel {
     registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
     duplicates: any DuplicateReader, hasher: any FullHasher,
     scanner: SourceScanner, identifier: SourceIdentifier, volumes: any VolumeProvider,
-    exporter: any CatalogExporter, closer: any CatalogCloser, saveLocation: @escaping (URL) -> Void,
+    exporter: any CatalogExporter, closer: any CatalogCloser,
+    saveLocation: @escaping @Sendable (URL) -> Void,
     dataFolder: URL, previews: any PreviewStore
   ) {
     self.registry = registry
@@ -184,9 +185,25 @@ final class AppModel {
     }
   }
 
+  /// Confirms the volume that the user saw and starts the scan.
+  ///
+  /// The volumes are read again at this step. A disk without UUID has a weak identity,
+  /// so the scan starts only when the shown folder still resolves to the shown volume.
   func confirmScan(_ pending: PendingScan) {
     guard canScan(pending.source.id) else { return }
-    start(pending.source, confirmedRoot: pending.root)
+    Task {
+      do {
+        let (identifier, volumes) = (identifier, volumes)
+        let confirmed = try await background {
+          identifier.confirmsShownRoot(
+            of: pending.source, shownRoot: pending.root, mounted: volumes.mountedVolumes())
+        }
+        guard confirmed else { throw SourceIdentifierError.volumeChanged }
+        start(pending.source, confirmedRoot: pending.root)
+      } catch {
+        show(error, "Shelfmark cannot scan “\(pending.source.name)”")
+      }
+    }
   }
 
   func cancelScan(_ id: Int64) {
@@ -281,8 +298,9 @@ final class AppModel {
   /// Moves the catalog folder to `url`. The app quits after the move.
   ///
   /// The move cancels the scans and waits for all work. Then it copies the folder,
-  /// checks the copy, removes the old files, closes the catalog, and shows the quit
-  /// prompt. The next launch reads the new location.
+  /// checks the copy, records the new location, removes the old files, closes the
+  /// catalog, and shows the quit prompt. The location is durable before the removal.
+  /// The next launch reads the new location even then.
   func moveCatalog(to url: URL) {
     guard !moving else { return }
     let inside = url == dataFolder || url.path.hasPrefix(dataFolder.path + "/")
@@ -307,8 +325,12 @@ final class AppModel {
         try await Task.sleep(for: .milliseconds(100))
       }
       let folder = dataFolder
-      try await background { try ShelfmarkCore.moveCatalog(from: folder, to: url) }
-      await finishMove(to: url)
+      let save = saveLocation
+      try await background {
+        // The location is durable inside the move, before the old folder goes away.
+        try ShelfmarkCore.moveCatalog(from: folder, to: url) { save(url) }
+      }
+      await finishMove()
     } catch is CancellationError {
       moving = false
     } catch {
@@ -317,18 +339,18 @@ final class AppModel {
     }
   }
 
-  /// Ends the move: the copy is in the new place, the old files are gone.
+  /// Ends the move: the copy is in the new place, the location is recorded, and the
+  /// old files are gone.
   ///
   /// A failure after the move cannot undo it. The app warns, keeps the new location,
   /// and still shows the quit prompt.
-  private func finishMove(to url: URL) async {
+  private func finishMove() async {
     do {
       let closer = closer
       try await background { try closer.close() }
     } catch {
       show(error, "Shelfmark closes the catalog uncleanly")
     }
-    saveLocation(url)
     awaitingRelaunch = true
   }
 
@@ -415,7 +437,8 @@ final class AppModel {
   ///
   /// A running scan writes the keys of its next entries. Thus this runs when no scan
   /// runs. A scan that starts while the prune runs can lose a freshly made preview.
-  /// The enricher remakes a lost preview when the next scan reads the file.
+  /// The enricher remakes a lost preview when the next scan reads the file. A dataless
+  /// file keeps its lost preview key until the file is local or changed.
   private func prunePreviewsIfIdle() async {
     guard scans.isEmpty, removing.isEmpty, maintenance == 0, !moving else { return }
     maintenance += 1
@@ -467,6 +490,8 @@ final class AppModel {
       "The folder does not exist."
     case SourceIdentifierError.volumeNotFound:
       "No mounted volume contains the folder."
+    case SourceIdentifierError.volumeChanged:
+      "The disk to scan is not the disk that Shelfmark showed. Shelfmark stopped the scan."
     default:
       // This text includes the data of database errors.
       String(describing: error)

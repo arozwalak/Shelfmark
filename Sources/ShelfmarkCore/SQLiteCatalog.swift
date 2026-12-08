@@ -74,6 +74,11 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       // The duplicate reader groups by size and fingerprint.
       try db.create(indexOn: "entry", columns: ["size", "fingerprint"])
     }
+    migrator.registerMigration("v4") { db in
+      // The default sort of the search screen orders by `nameKey`. The index lets the
+      // catalog read the page in order instead of sorting a full scan.
+      try db.create(indexOn: "entry", columns: ["nameKey"])
+    }
     return migrator
   }
 

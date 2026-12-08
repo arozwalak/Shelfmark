@@ -60,11 +60,15 @@ public func validateExportTarget(_ url: URL, catalogFolder: URL) throws {
 /// Copies the catalog folder `from` to the folder `to`, and then removes `from`.
 ///
 /// The copy first goes to a staging folder in `to`. The staging copy goes through a
-/// file-by-file check. Only then do the files move into `to`, and `from` goes away.
+/// file-by-file check. Only then do the files move into `to`, `persist` runs, and
+/// `from` goes away. `persist` records the new location, so the app reads the copy of
+/// `to` at its next launch even before the removal of `from` starts.
 ///
 /// A failure before the move into `to` leaves `to` empty and `from` unchanged. A
-/// failure in the removal of `from` cannot lose data: the verified copy is in `to`.
-public func moveCatalog(from: URL, to: URL) throws {
+/// failure of `persist` leaves `from` as the complete catalog and the verified copy
+/// in `to`. A failure in the removal of `from` cannot lose data: the verified copy
+/// is in `to`.
+public func moveCatalog(from: URL, to: URL, persist: () throws -> Void = {}) throws {
   let files = FileManager.default
   try files.createDirectory(at: to, withIntermediateDirectories: true)
   let staging = to.appending(
@@ -80,6 +84,9 @@ public func moveCatalog(from: URL, to: URL) throws {
     try? files.removeItem(at: staging)
     throw error
   }
+  // The new location must be durable before the old folder goes away. A crash after
+  // this point leaves a complete catalog at the recorded place.
+  try persist()
   // The database goes last. A removal that fails here keeps the old catalog readable.
   try removeContents(of: from)
   try? files.removeItem(at: from)

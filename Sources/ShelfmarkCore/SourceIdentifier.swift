@@ -64,6 +64,8 @@ public enum SourceIdentifierError: Error, Equatable {
   case folderNotFound
   /// No mounted volume contains the folder.
   case volumeNotFound
+  /// The volume to scan is not the volume that the user confirmed.
+  case volumeChanged
 }
 
 /// Tells which source a folder is, and where a source is now.
@@ -98,7 +100,12 @@ public struct SourceIdentifier: Sendable {
 
   /// Gives the current folder of a source. It gives nil if the source is offline.
   public func root(of source: Source) -> URL? {
-    let mounted = volumes.mountedVolumes()
+    root(of: source, mounted: volumes.mountedVolumes())
+  }
+
+  /// Gives the current folder of a source among `mounted`. It gives nil if the source
+  /// is offline.
+  func root(of source: Source, mounted: [VolumeInfo]) -> URL? {
     let found: (volume: VolumeInfo?, subpath: String)
     switch source.identity {
     case .volume(let uuid, let subpath):
@@ -119,6 +126,19 @@ public struct SourceIdentifier: Sendable {
   /// Tells if the user must confirm that the volume of `root(of:)` is the correct one.
   public func needsConfirmation(_ source: Source) -> Bool {
     if case .unnamedVolume = source.identity { true } else { false }
+  }
+
+  /// Tells if the volume to scan is still the volume that the user confirmed.
+  ///
+  /// The user confirms the name and the capacity of a disk without UUID. This function
+  /// resolves the source among `mounted` again. It gives true only when the resolution
+  /// finds the same folder as the user saw. The check runs at the confirm step, so a
+  /// disk that left the Mac cannot stand in for the disk that the user confirmed.
+  public func confirmsShownRoot(
+    of source: Source, shownRoot: URL, mounted: [VolumeInfo]
+  ) -> Bool {
+    guard let root = root(of: source, mounted: mounted), root == shownRoot else { return false }
+    return true
   }
 
   private func identity(_ volume: VolumeInfo, subpath: String) -> SourceIdentity {

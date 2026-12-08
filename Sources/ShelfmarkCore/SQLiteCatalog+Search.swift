@@ -103,7 +103,8 @@ extension SQLiteCatalog: CatalogSearch {
     let order: String
     switch query.sort {
     case .none: order = ""
-    case .name: order = "ORDER BY entry.nameKey "
+    // `nameKey` is not unique. The ID breaks equal names, so one page never repeats.
+    case .name: order = "ORDER BY entry.nameKey, entry.id "
     case .sizeDescending: order = "ORDER BY entry.size DESC "
     }
     arguments.append(limit)

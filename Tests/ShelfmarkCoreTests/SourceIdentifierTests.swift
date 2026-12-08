@@ -79,6 +79,34 @@ struct SourceIdentifierTests {
     named.identity = .volume(uuid: "U1", subpath: "a")
     #expect(!later.needsConfirmation(named))
   }
+  /// The user confirmed a disk without UUID. The confirm step checks again that the
+  /// volume of that name and capacity is still mounted at the shown folder.
+  @Test func confirmsTheVolumeThatItCanResolveToTheShownFolder() throws {
+    let source = Source(id: 1, draft: unnamedDraft())
+    let shown = URL(filePath: "/Volumes/STICK", directoryHint: .isDirectory)
+    let same = volume("/Volumes/STICK", name: "STICK", capacity: 64)
+
+    let checked = identifier(volume("/Volumes/uuid", uuid: "U1"))
+    #expect(checked.confirmsShownRoot(of: source, shownRoot: shown, mounted: [same]))
+    #expect(!checked.confirmsShownRoot(of: source, shownRoot: shown, mounted: []))
+    #expect(
+      !checked.confirmsShownRoot(
+        of: source, shownRoot: shown, mounted: [volume("/Volumes/STICK", name: "STICK", capacity: 128)]))
+  }
+
+  /// The user unplugged the stick that Shelfmark showed and plugged one of the same
+  /// name and capacity in its place. The new stick can mount at another mount point.
+  @Test func rejectsAVolumeThatMountsAgainAtAnotherFolder() throws {
+    let source = Source(id: 1, draft: unnamedDraft())
+    let shown = URL(filePath: "/Volumes/STICK", directoryHint: .isDirectory)
+    let moved = identifier(volume("/Volumes/STICK 1", name: "STICK", capacity: 64))
+
+    #expect(
+      !moved.confirmsShownRoot(of: source, shownRoot: shown, mounted: [
+        volume("/Volumes/STICK 1", name: "STICK", capacity: 64),
+      ]))
+  }
+
   @Test func keepsTheNameBytesOfTheDisk() throws {
     let disk = try makeVolumeRoot([:])
     defer { remove(disk) }
@@ -178,6 +206,13 @@ private func volume(
   volume(
     URL(filePath: path, directoryHint: .isDirectory), uuid: uuid, name: name, capacity: capacity,
     isLocal: isLocal, remountURL: remountURL)
+}
+
+/// The data of a source that the app knows from a disk without UUID.
+private func unnamedDraft() -> SourceDraft {
+  SourceDraft(
+    kind: .disk, name: "STICK", identity: .unnamedVolume(name: "STICK", capacity: 64, subpath: ""),
+    capacity: 64, freeSpace: 32, excludes: [], previewsEnabled: true)
 }
 
 /// Makes a temporary folder that a fake volume can use as its mount point.

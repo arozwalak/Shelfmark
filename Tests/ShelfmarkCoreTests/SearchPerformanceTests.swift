@@ -8,7 +8,7 @@ import Testing
 struct SearchPerformanceTests {
   /// The one measured kind of query. `--filter FiveMillion` runs all of them.
   enum Measured: String, CaseIterable, Sendable {
-    case rareSubstring, commonSubstring, shortText, sizeFilter
+    case rareSubstring, commonSubstring, shortText, sizeFilter, shortTextByName
   }
 
   /// Five million files. The catalog builds once, when the first test starts.
@@ -24,6 +24,9 @@ struct SearchPerformanceTests {
     case .shortText: query = SearchQuery(text: "fi")
     case .sizeFilter:
       query = SearchQuery(minSize: 900, sort: .sizeDescending)
+    case .shortTextByName:
+      // The default sort of the search screen. A two-letter needle has no FTS match.
+      query = SearchQuery(text: "fi", sort: .name)
     }
 
     let start = ContinuousClock.Instant.now
@@ -38,6 +41,11 @@ struct SearchPerformanceTests {
       #expect(hits.allSatisfy { $0.entry.name.contains("zqxa") })
     case .commonSubstring, .shortText:
       #expect(hits.allSatisfy { $0.entry.name.contains(query.text) })
+    case .shortTextByName:
+      #expect(hits.allSatisfy { $0.entry.name.contains("fi") })
+      // The names are in the order of the sort.
+      let keys = hits.map { SQLiteCatalog.nameKey($0.entry.name) }
+      #expect(zip(keys, keys.dropFirst()).allSatisfy { $0 <= $1 })
     case .sizeFilter:
       #expect(hits.allSatisfy { $0.entry.size >= 900 })
       #expect(

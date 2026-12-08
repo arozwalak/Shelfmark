@@ -152,8 +152,9 @@ public struct FolderPreviewStore: PreviewStore {
 /// Makes and stores a preview for the image files that a scan reads.
 ///
 /// The scan must run `FingerprintEnricher` first. The preview key is the fingerprint.
-/// The enricher remakes a preview when the store lost its file. The scanner sends a
-/// dataless file here for that reason alone.
+/// The enricher remakes a preview when the store lost its file. It runs for local
+/// files only. A dataless file keeps its stored preview key until the file is local
+/// or changed.
 public struct PreviewEnricher: EntryEnricher {
   private let maker: any PreviewMaker
   private let store: any PreviewStore

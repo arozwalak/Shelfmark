@@ -103,6 +103,63 @@ struct CatalogLocationTests {
     #expect(try Data(contentsOf: to.appending(path: "previews/ab/s2.png")) == Data(count: 12))
   }
 
+  /// The next launch reads the location that the move persisted. The location is
+  /// durable before the old folder goes away, so a crash cannot make the app point
+  /// at a path that no longer holds a catalog.
+  @Test func movePersistsTheLocationBeforeItRemovesTheOldFolder() throws {
+    let files = FileManager.default
+    let from = try makeTree(["previews/k/old.png": 6])
+    defer { try? files.removeItem(at: from) }
+    let catalog = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(draft("Disk"))
+    let scanID = try catalog.beginScan(sourceID: source.id)
+    try catalog.append([file("f.txt", 3)], scanID: scanID)
+    try catalog.finishScan(scanID)
+
+    let to = try makeTree([:])
+    defer { try? files.removeItem(at: to) }
+    var oldFolderStillThere = false
+
+    try moveCatalog(from: from, to: to, persist: {
+      oldFolderStillThere = files.fileExists(atPath: from.path)
+    })
+
+    // The persist ran before the removal of the old folder.
+    #expect(oldFolderStillThere)
+    #expect(!files.fileExists(atPath: from.path))
+    // The catalog at the persisted place keeps the data.
+    let moved = try SQLiteCatalog(databaseURL: to.appending(path: "catalog.sqlite"))
+    #expect(try moved.sources().map(\.id) == [source.id])
+    #expect(try moved.children(sourceID: source.id, parentID: nil).map(\.name) == ["f.txt"])
+  }
+
+  /// A failure of the persist leaves the original data in place. The app can try the
+  /// move again.
+  @Test func failedPersistKeepsTheOriginalCatalog() throws {
+    let files = FileManager.default
+    let from = try makeTree(["previews/k/old.png": 6])
+    defer { try? files.removeItem(at: from) }
+    let catalog = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(draft("Disk"))
+    let scanID = try catalog.beginScan(sourceID: source.id)
+    try catalog.append([file("f.txt", 3)], scanID: scanID)
+    try catalog.finishScan(scanID)
+
+    let to = try makeTree([:])
+    defer { try? files.removeItem(at: to) }
+
+    struct PersistError: Error {}
+    #expect(throws: PersistError.self) {
+      try moveCatalog(from: from, to: to, persist: { throw PersistError() })
+    }
+
+    // The original database opens and keeps its data.
+    let reopened = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    #expect(try reopened.sources().map(\.id) == [source.id])
+    // The verified copy is already in the new place.
+    #expect(files.fileExists(atPath: to.appending(path: "catalog.sqlite").path))
+  }
+
   @Test func failedMoveLeavesOriginalIntact() throws {
     let files = FileManager.default
     let from = try makeTree(["previews/k/old.png": 6])

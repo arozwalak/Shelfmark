@@ -77,7 +77,7 @@ private struct StartView: View {
         enrichers: [
           FingerprintEnricher(SampleFingerprinter()),
           PreviewEnricher(maker: ImageIOPreviewMaker(), store: previews),
-        ], previewStore: previews),
+        ]),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
       volumes: SystemVolumeProvider(),
       exporter: catalog,
