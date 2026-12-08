@@ -1,6 +1,8 @@
 import Foundation
-import ShelfmarkCore
+import Synchronization
 import Testing
+
+@testable import ShelfmarkCore
 
 private func events(
   _ root: URL, excludes: [String] = [], walker: any FileWalker = FileSystemWalker()
@@ -147,4 +149,58 @@ private func setPermissions(_ mode: Int, _ url: URL) throws {
     }
   }
   #expect(visits == 1)
+}
+
+private final class PathLog: Sendable {
+  private let paths = Mutex<[String]>([])
+  func add(_ path: String) { paths.withLock { $0.append(path) } }
+  /// The UTF-8 bytes of each path after `root`. `String ==` ignores normalization.
+  func bytes(after root: String) -> Set<[UInt8]> {
+    paths.withLock { Set($0.map { Array($0.utf8.dropFirst(root.utf8.count + 1)) }) }
+  }
+}
+
+// APFS ignores normalization, but some network file systems compare exact bytes.
+@Test func keepsTheBytesOfPrecomposedNames() throws {
+  let root = try makeTree([:])
+  defer { try? FileManager.default.removeItem(at: root) }
+  let folder = "caf\u{E9}"
+  let subfolder = folder + "/\u{17C}\u{F3}\u{142}w"
+  // Foundation URLs decompose names. Thus the test makes the items with POSIX calls.
+  try #require(mkdir(root.path + "/" + folder, 0o755) == 0)
+  try #require(mkdir(root.path + "/" + subfolder, 0o755) == 0)
+  let listed = PathLog()
+  let inspected = PathLog()
+  let walker = FileSystemWalker(
+    isMountPoint: { _ in false },
+    listFolder: {
+      listed.add($0)
+      return FileSystemWalker.systemList($0)
+    },
+    status: {
+      inspected.add($0)
+      return FileSystemWalker.systemStatus($0)
+    })
+
+  let found = entries(try events(root, walker: walker))
+
+  let expected = [Array(folder.utf8), Array(subfolder.utf8)]
+  #expect(found.map { Array($0.relativePath.utf8) } == expected)
+  #expect(found.last.map { Array($0.name.utf8) } == Array("\u{17C}\u{F3}\u{142}w".utf8))
+  #expect(inspected.bytes(after: root.path) == Set(expected))
+  #expect(listed.bytes(after: root.path) == Set(expected + [[]]))  // `[]` is the root.
+}
+
+@Test func reportsEachInspectionFailureExceptARemovedItem() throws {
+  let root = try makeTree([:])
+  defer { try? FileManager.default.removeItem(at: root) }
+  let walker = FileSystemWalker(
+    isMountPoint: { _ in false },
+    listFolder: { _ in ["gone", "broken"] },
+    status: { .failure(POSIXError($0.hasSuffix("gone") ? .ENOENT : .EIO)) })
+
+  let walked = try events(root, walker: walker)
+
+  #expect(unreadable(walked) == ["broken"])
+  #expect(entries(walked).isEmpty)
 }

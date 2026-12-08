@@ -3,11 +3,41 @@ import Foundation
 /// Walks a folder tree on a mounted file system.
 public struct FileSystemWalker: FileWalker {
   private let isMountPoint: @Sendable (URL) -> Bool
+  private let listFolder: @Sendable (String) -> [String]?
+  private let status: @Sendable (String) -> Result<stat, POSIXError>
 
   public init(
     isMountPoint: @escaping @Sendable (URL) -> Bool = FileSystemWalker.isSystemMountPoint
   ) {
+    self.init(
+      isMountPoint: isMountPoint,
+      listFolder: FileSystemWalker.systemList,
+      status: FileSystemWalker.systemStatus)
+  }
+
+  /// Tests use this initializer to see the paths that go to the system.
+  init(
+    isMountPoint: @escaping @Sendable (URL) -> Bool,
+    listFolder: @escaping @Sendable (String) -> [String]?,
+    status: @escaping @Sendable (String) -> Result<stat, POSIXError>
+  ) {
     self.isMountPoint = isMountPoint
+    self.listFolder = listFolder
+    self.status = status
+  }
+
+  /// Gives the names in the folder at `path`, or nil if the folder cannot be read.
+  static func systemList(_ path: String) -> [String]? {
+    try? FileManager.default.contentsOfDirectory(atPath: path)
+  }
+
+  /// Gives the `lstat` data of the item at `path`.
+  static func systemStatus(_ path: String) -> Result<stat, POSIXError> {
+    var info = stat()
+    guard lstat(path, &info) == 0 else {
+      return .failure(POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO))
+    }
+    return .success(info)
   }
 
   /// Tells if a different volume is mounted at `folder`.
@@ -19,25 +49,31 @@ public struct FileSystemWalker: FileWalker {
   }
 
   public func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws {
-    guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else {
+    guard let names = listFolder(root.path) else {
       throw WalkError.rootUnreadable
     }
-    try walk(names, in: root, prefix: "", excludes: Set(excludes), visit: visit)
+    try walk(
+      names, in: root, at: root.path, prefix: "", excludes: Set(excludes), visit: visit)
   }
 
   private func walk(
-    _ names: [String], in folder: URL, prefix: String, excludes: Set<String>,
-    visit: (WalkEvent) throws -> Void
+    _ names: [String], in folder: URL, at folderPath: String, prefix: String,
+    excludes: Set<String>, visit: (WalkEvent) throws -> Void
   ) throws {
     for name in names {
       // The pool releases the Foundation objects of each item during a long walk.
       try autoreleasepool {
         let path = prefix + name
         let url = folder.appending(path: name)
-        var info = stat()
-        guard lstat(url.path, &info) == 0 else {
+        // Give the system this string, not `url.path`. A URL changes the bytes of some names.
+        let itemPath = folderPath + "/" + name
+        let info: stat
+        switch status(itemPath) {
+        case .success(let found):
+          info = found
+        case .failure(let error):
           // An item that was removed during the walk is not an error.
-          if errno != ENOENT { try visit(.unreadable(path)) }
+          if error.code != .ENOENT { try visit(.unreadable(path)) }
           return
         }
         var entry = entry(path: path, name: name, info: info)
@@ -50,12 +86,12 @@ public struct FileSystemWalker: FileWalker {
         }
         entry.isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
         try visit(.entry(entry))
-        guard let children = try? FileManager.default.contentsOfDirectory(atPath: url.path)
-        else {
+        guard let children = listFolder(itemPath) else {
           try visit(.unreadable(path))
           return
         }
-        try walk(children, in: url, prefix: path + "/", excludes: excludes, visit: visit)
+        try walk(
+          children, in: url, at: itemPath, prefix: path + "/", excludes: excludes, visit: visit)
       }
     }
   }
