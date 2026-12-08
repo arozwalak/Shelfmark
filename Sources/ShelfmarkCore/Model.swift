@@ -188,10 +188,10 @@ public protocol ScanWriter: Sendable {
   func finishScan(_ scanID: Int64) throws
   /// Removes a scan that is not finished. It does not remove the live scan.
   func discardScan(_ scanID: Int64) throws
-  /// Gives the files of one folder in the live scan, by name.
+  /// Gives the files of one folder in the live scan. The key is the UTF-8 bytes of the name.
   ///
   /// `folderPath` is relative to the source root. The path of the root is empty.
-  func previousChildren(sourceID: Int64, folderPath: String) throws -> [String: PreviousFile]
+  func previousChildren(sourceID: Int64, folderPath: String) throws -> [Data: PreviousFile]
 }
 
 public protocol CatalogBrowser: Sendable {

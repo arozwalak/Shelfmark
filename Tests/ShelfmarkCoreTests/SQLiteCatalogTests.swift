@@ -120,15 +120,36 @@ struct SQLiteCatalogTests {
     try catalog.append([dir("a"), file("a/staged", 9)], scanID: staged)
 
     let inA = try catalog.previousChildren(sourceID: source.id, folderPath: "a")
-    #expect(Array(inA.keys) == ["photo.jpg"])
-    #expect(inA["photo.jpg"]?.size == 3)
-    #expect(inA["photo.jpg"]?.modified == nil)
-    #expect(inA["photo.jpg"]?.fingerprint == Data([1, 2]))
-    #expect(inA["photo.jpg"]?.previewKey == "key")
+    #expect(Array(inA.keys) == [key("photo.jpg")])
+    #expect(inA[key("photo.jpg")]?.size == 3)
+    #expect(inA[key("photo.jpg")]?.modified == nil)
+    #expect(inA[key("photo.jpg")]?.fingerprint == Data([1, 2]))
+    #expect(inA[key("photo.jpg")]?.previewKey == "key")
     let inRoot = try catalog.previousChildren(sourceID: source.id, folderPath: "")
-    #expect(Array(inRoot.keys) == ["top"])
+    #expect(Array(inRoot.keys) == [key("top")])
     #expect(try catalog.previousChildren(sourceID: source.id, folderPath: "none").isEmpty)
     #expect(try catalog.previousChildren(sourceID: source.id + 1, folderPath: "").isEmpty)
+  }
+
+  @Test func previousChildrenSeparatesEquivalentFileNames() throws {
+    let (catalog, folder) = try makeCatalog()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = try catalog.addSource(draft("Disk"))
+    var composed = file("\u{C9}", 1)
+    composed.fingerprint = Data([1])
+    composed.previewKey = "composed"
+    var decomposed = file("E\u{301}", 2)
+    decomposed.fingerprint = Data([2])
+    decomposed.previewKey = "decomposed"
+    try scan(catalog, source, [composed, decomposed])
+
+    let files = try catalog.previousChildren(sourceID: source.id, folderPath: "")
+
+    #expect(files.count == 2)
+    #expect(files[key("\u{C9}")]?.fingerprint == Data([1]))
+    #expect(files[key("\u{C9}")]?.previewKey == "composed")
+    #expect(files[key("E\u{301}")]?.fingerprint == Data([2]))
+    #expect(files[key("E\u{301}")]?.previewKey == "decomposed")
   }
 
   /// A rescan compares these dates for equality.
@@ -147,7 +168,7 @@ struct SQLiteCatalogTests {
     try scan(catalog, source, [entry])
 
     let previous = try catalog.previousChildren(sourceID: source.id, folderPath: "")
-    #expect(previous["f"]?.modified == date)
+    #expect(previous[key("f")]?.modified == date)
     let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
     #expect(stored.created == date)
     #expect(stored.modified == date)
@@ -172,7 +193,7 @@ struct SQLiteCatalogTests {
     #expect(folders.map { Array($0.name.utf8) } == [Array(decomposed.utf8), Array(composed.utf8)])
     #expect(folders.map(\.size) == [2, 1])
     let inDecomposed = try catalog.previousChildren(sourceID: source.id, folderPath: decomposed)
-    #expect(Array(inDecomposed.keys) == ["two"])
+    #expect(Array(inDecomposed.keys) == [key("two")])
     #expect(
       try nameKeys(folder).prefix(2).map { Array($0.utf8) }
         == Array(
@@ -277,6 +298,10 @@ struct SQLiteCatalogTests {
   }
 
   // MARK: - Helpers
+
+  private func key(_ name: String) -> Data {
+    Data(name.utf8)
+  }
 
   private func nameKeys(_ folder: URL) throws -> [String] {
     let database = try DatabaseQueue(path: folder.appending(path: "catalog.sqlite").path)

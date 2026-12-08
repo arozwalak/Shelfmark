@@ -209,7 +209,7 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
   }
 
   public func previousChildren(sourceID: Int64, folderPath: String) throws
-    -> [String: PreviousFile]
+    -> [Data: PreviousFile]
   {
     try pool.read { db in
       let live = try Int64.fetchOne(
@@ -228,9 +228,9 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
           WHERE scanID = ? AND parentID IS ? AND NOT isFolder
           """,
         arguments: [live, parentID])
-      var files: [String: PreviousFile] = [:]
+      var files: [Data: PreviousFile] = [:]
       for row in rows {
-        files[row["name"]] = PreviousFile(
+        files[Data((row["name"] as String).utf8)] = PreviousFile(
           size: row["size"], modified: Self.date(row["modified"]),
           fingerprint: row["fingerprint"], previewKey: row["previewKey"])
       }
