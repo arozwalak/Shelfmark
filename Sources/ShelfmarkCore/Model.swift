@@ -49,3 +49,152 @@ public protocol FileWalker: Sendable {
   /// An error from `visit` stops the walk and goes to the caller.
   func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws
 }
+
+public enum SourceKind: String, Codable, Sendable {
+  case disk, networkShare, folder
+}
+
+/// The data that identifies a source again after a new mount.
+public enum SourceIdentity: Codable, Equatable, Sendable {
+  case volume(uuid: String, subpath: String)
+  case share(address: String, subpath: String)
+  case unnamedVolume(name: String, capacity: Int64, subpath: String)
+}
+
+/// A source that is not yet in the catalog.
+public struct SourceDraft: Sendable {
+  public var kind: SourceKind
+  public var name: String
+  public var identity: SourceIdentity
+  public var capacity, freeSpace: Int64?
+  public var excludes: [String]
+  public var previewsEnabled: Bool
+
+  public init(
+    kind: SourceKind, name: String, identity: SourceIdentity,
+    capacity: Int64? = nil, freeSpace: Int64? = nil,
+    excludes: [String] = [], previewsEnabled: Bool = true
+  ) {
+    self.kind = kind
+    self.name = name
+    self.identity = identity
+    self.capacity = capacity
+    self.freeSpace = freeSpace
+    self.excludes = excludes
+    self.previewsEnabled = previewsEnabled
+  }
+}
+
+/// A source in the catalog.
+public struct Source: Sendable, Identifiable, Equatable {
+  public let id: Int64
+  public var kind: SourceKind
+  public var name: String
+  public var identity: SourceIdentity
+  public var capacity, freeSpace: Int64?
+  public var excludes: [String]
+  public var previewsEnabled: Bool
+  /// The time when the last scan finished.
+  public var lastScan: Date?
+
+  public init(id: Int64, draft: SourceDraft, lastScan: Date? = nil) {
+    self.id = id
+    self.kind = draft.kind
+    self.name = draft.name
+    self.identity = draft.identity
+    self.capacity = draft.capacity
+    self.freeSpace = draft.freeSpace
+    self.excludes = draft.excludes
+    self.previewsEnabled = draft.previewsEnabled
+    self.lastScan = lastScan
+  }
+}
+
+/// One item that a scan adds to the catalog.
+public struct NewEntry: Sendable {
+  public var walked: WalkedEntry
+  public var fingerprint: Data?
+  public var previewKey: String?
+
+  public init(walked: WalkedEntry, fingerprint: Data? = nil, previewKey: String? = nil) {
+    self.walked = walked
+    self.fingerprint = fingerprint
+    self.previewKey = previewKey
+  }
+}
+
+public enum TypeGroup: String, CaseIterable, Sendable {
+  case image, video, audio, document, archive, other
+}
+
+/// One file or folder in the catalog.
+public struct Entry: Sendable, Identifiable {
+  public let id: Int64
+  public let sourceID: Int64
+  /// The ID of the parent folder. It is nil for an item in the source root.
+  public let parentID: Int64?
+  public let name: String
+  public let isFolder: Bool
+  /// The size in bytes. The size of a folder is the sum of its contents.
+  public let size: Int64
+  public let created, modified: Date?
+  /// The extension of the name, in NFC and lowercase.
+  public let ext: String
+  public let typeGroup: TypeGroup
+  public let fileID: UInt64?
+  public let fingerprint: Data?
+  public let previewKey: String?
+}
+
+/// The data of a file from the last finished scan.
+public struct PreviousFile: Sendable {
+  public var size: Int64
+  public var modified: Date?
+  public var fingerprint: Data?
+  public var previewKey: String?
+
+  public init(size: Int64, modified: Date?, fingerprint: Data?, previewKey: String?) {
+    self.size = size
+    self.modified = modified
+    self.fingerprint = fingerprint
+    self.previewKey = previewKey
+  }
+}
+
+public enum CatalogError: Error, Equatable {
+  /// The scan does not exist, or it is already the live scan.
+  case scanNotStaged
+  /// The scan has no folder at the necessary path.
+  case folderNotFound
+  /// A stored value is not valid.
+  case badData
+}
+
+public protocol SourceRegistry: Sendable {
+  func addSource(_ draft: SourceDraft) throws -> Source
+  func sources() throws -> [Source]
+  /// Saves the settings of a source. It does not change `lastScan`.
+  func update(_ source: Source) throws
+  /// Removes the catalog data of a source. It does not change the source itself.
+  func removeSource(_ id: Int64) throws
+}
+
+/// Writes a scan. The data of a scan is not visible before `finishScan`.
+public protocol ScanWriter: Sendable {
+  func beginScan(sourceID: Int64) throws -> Int64
+  /// Adds entries to a scan. A folder must come before its contents.
+  func append(_ entries: [NewEntry], scanID: Int64) throws
+  /// Makes the scan the live data of its source.
+  func finishScan(_ scanID: Int64) throws
+  /// Removes a scan that is not finished. It does not remove the live scan.
+  func discardScan(_ scanID: Int64) throws
+  /// Gives the files of one folder in the live scan, by name.
+  ///
+  /// `folderPath` is relative to the source root. The path of the root is empty.
+  func previousChildren(sourceID: Int64, folderPath: String) throws -> [String: PreviousFile]
+}
+
+public protocol CatalogBrowser: Sendable {
+  /// Gives the items of one folder in the live scan. A nil `parentID` is the source root.
+  func children(sourceID: Int64, parentID: Int64?) throws -> [Entry]
+}

@@ -13,6 +13,9 @@ let package = Package(
       dependencies: [.product(name: "GRDB", package: "GRDB.swift")]
     ),
     .executableTarget(name: "Shelfmark", dependencies: ["ShelfmarkCore"]),
-    .testTarget(name: "ShelfmarkCoreTests", dependencies: ["ShelfmarkCore"]),
+    .testTarget(
+      name: "ShelfmarkCoreTests",
+      dependencies: ["ShelfmarkCore", .product(name: "GRDB", package: "GRDB.swift")]
+    ),
   ]
 )
