@@ -1,13 +1,18 @@
+import AppKit
 import ShelfmarkCore
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The app settings: the previews of the sources and the space they use.
+/// The app settings: the previews of the sources, the space they use, and the catalog.
 struct SettingsView: View {
   let model: AppModel
   @State private var selectedSourceID: Int64?
   /// The text of the exclude editor. One exclude is one line.
   @State private var excludesText = ""
   @State private var totalBytes: Int64?
+  /// The folder that the move panel picked, in front of the confirmation.
+  @State private var moveTarget: URL?
+  @State private var isPickingTarget = false
 
   var body: some View {
     Form {
@@ -31,11 +36,68 @@ struct SettingsView: View {
           excludesEditor(source)
         }
       }
+      Section("Catalog Location") {
+        LabeledContent("Location") {
+          Text(model.catalogLocation.path)
+            .font(.caption.monospaced())
+            .lineLimit(2).truncationMode(.middle)
+            .textSelection(.enabled)
+        }
+        HStack {
+          Button("Move Catalog…") { isPickingTarget = true }
+            .disabled(model.isBusy)
+          Spacer()
+          Button("Export Database…") { exportDatabase() }
+            .disabled(model.isBusy)
+        }
+        Text(
+          "The move needs an empty folder on this Mac. After the move, Shelfmark quits. Open it again to use the new location."
+        ).font(.caption).foregroundStyle(.secondary)
+      }
     }
     .formStyle(.grouped)
-    .frame(width: 420, height: 300)
+    .frame(width: 420, height: 440)
     .onChange(of: selectedSourceID, initial: true) { loadExcludes() }
     .task { totalBytes = await model.totalPreviewBytes() }
+    .fileImporter(
+      isPresented: $isPickingTarget, allowedContentTypes: [.folder]
+    ) { result in
+      if case .success(let url) = result { moveTarget = url }
+    }
+    .confirmationDialog(
+      "Move the Catalog?", isPresented: Binding(
+        get: { moveTarget != nil }, set: { if !$0 { moveTarget = nil } }),
+      titleVisibility: .visible, presenting: moveTarget
+    ) { target in
+      Button("Move and Quit") {
+        self.moveTarget = nil
+        model.moveCatalog(to: target)
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { target in
+      Text(
+        "Shelfmark copies the catalog and the previews to “\(target.path)”, removes the old files, and quits. Open Shelfmark again after the move.")
+    }
+    .alert(
+      "The Catalog Moved",
+      isPresented: Binding(
+        get: { model.awaitingRelaunch }, set: { _ in })
+    ) {
+      Button("Quit Shelfmark") { NSApp.terminate(nil) }
+    } message: {
+      Text(
+        "Shelfmark closed the catalog database. Open Shelfmark again. It uses the catalog at the new location.")
+    }
+    .alert(
+      "Shelfmark",
+      isPresented: Binding(
+        get: { !model.errors.isEmpty }, set: { if !$0 { model.dismissError() } }),
+      presenting: model.errors.first
+    ) { _ in
+      Button("OK") {}
+    } message: {
+      Text($0)
+    }
   }
 
   private var selectedSource: Source? {
@@ -70,6 +132,15 @@ struct SettingsView: View {
         "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. The next scan uses the list."
       ).font(.caption).foregroundStyle(.secondary)
     }
+  }
+
+  /// Asks for the file of the export, and starts the export.
+  private func exportDatabase() {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "catalog.sqlite"
+    panel.allowedContentTypes = [UTType(filenameExtension: "sqlite") ?? .data]
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    model.exportCatalog(to: url)
   }
 
   /// The saved excludes. The editor shows these lines when the user opens the source.

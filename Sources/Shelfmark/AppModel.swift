@@ -28,9 +28,15 @@ final class AppModel {
   var selectedID: Int64?
   var pendingScan: PendingScan?
   var screen: Screen = .browse
+  /// A move of the catalog runs, waits, or just succeeded.
+  private(set) var moving = false
+  /// The move ended. The app shows the quit prompt and closes nothing else.
+  private(set) var awaitingRelaunch = false
 
   private var scans: [Int64: Task<ScanReport, any Error>] = [:]
   private var refreshCount = 0
+  /// The number of running cleanups of the preview files. A move waits for zero.
+  private var maintenance = 0
 
   private let registry: any SourceRegistry
   private let browser: any CatalogBrowser
@@ -39,6 +45,14 @@ final class AppModel {
   private let hasher: any FullHasher
   private let scanner: SourceScanner
   private let identifier: SourceIdentifier
+  /// The volumes of this Mac. The move refuses a target on a network volume.
+  private let volumes: any VolumeProvider
+  /// Writes a snapshot of the catalog database.
+  private let exporter: any CatalogExporter
+  /// Ends the use of the catalog before the app quits.
+  private let closer: any CatalogCloser
+  /// Remembers the folder of the catalog for the next launch.
+  private let saveLocation: (URL) -> Void
   /// The store of the preview files.
   let previews: any PreviewStore
   private let dataFolder: URL
@@ -47,8 +61,9 @@ final class AppModel {
   init(
     registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
     duplicates: any DuplicateReader, hasher: any FullHasher,
-    scanner: SourceScanner, identifier: SourceIdentifier, dataFolder: URL,
-    previews: any PreviewStore
+    scanner: SourceScanner, identifier: SourceIdentifier, volumes: any VolumeProvider,
+    exporter: any CatalogExporter, closer: any CatalogCloser, saveLocation: @escaping (URL) -> Void,
+    dataFolder: URL, previews: any PreviewStore
   ) {
     self.registry = registry
     self.browser = browser
@@ -57,16 +72,28 @@ final class AppModel {
     self.hasher = hasher
     self.scanner = scanner
     self.identifier = identifier
+    self.volumes = volumes
+    self.exporter = exporter
+    self.closer = closer
+    self.saveLocation = saveLocation
     self.dataFolder = dataFolder
     self.previews = previews
   }
 
   var selectedSource: Source? { sources.first { $0.id == selectedID } }
 
+  /// The folder that holds the catalog database and the previews.
+  var catalogLocation: URL { dataFolder }
+
+  /// True while work runs that a move or an export must wait for.
+  var isBusy: Bool {
+    !scans.isEmpty || !removing.isEmpty || maintenance > 0 || moving
+  }
+
   func isScanning(_ id: Int64) -> Bool { scans[id] != nil }
 
   func canScan(_ id: Int64) -> Bool {
-    scans[id] == nil && !removing.contains(id) && sources.contains { $0.id == id }
+    scans[id] == nil && !removing.contains(id) && sources.contains { $0.id == id } && !moving
   }
 
   func dismissError() {
@@ -79,6 +106,8 @@ final class AppModel {
 
   /// Reads the sources again and finds which of them are connected.
   func refresh() async {
+    // The catalog is closed after a move. The app only waits for the quit.
+    guard !awaitingRelaunch else { return }
     refreshCount += 1
     let current = refreshCount
     do {
@@ -100,6 +129,7 @@ final class AppModel {
   }
 
   func addSource(_ url: URL) {
+    guard refuseBusy("Shelfmark cannot add a source") else { return }
     Task {
       do {
         let (registry, identifier) = (registry, identifier)
@@ -116,6 +146,7 @@ final class AppModel {
 
   /// Removes the catalog data of a source. It does not change the files of the source.
   func removeSource(_ source: Source) {
+    guard refuseBusy("Shelfmark cannot remove “\(source.name)”") else { return }
     let id = source.id
     guard removing.insert(id).inserted else { return }
     let scan = scans[id]
@@ -225,6 +256,71 @@ final class AppModel {
     }
   }
 
+  /// Writes a snapshot of the live database to `url`. The reader gets consistent data.
+  func exportCatalog(to url: URL) {
+    guard refuseBusy("Shelfmark cannot export the catalog") else { return }
+    Task {
+      do {
+        let exporter = exporter
+        try await background { try exporter.export(to: url) }
+      } catch {
+        show(error, "Shelfmark cannot export the catalog")
+      }
+    }
+  }
+
+  /// Moves the catalog folder to `url`. The app quits after the move.
+  ///
+  /// The move cancels the scans and waits for all work. Then it copies the folder,
+  /// checks the copy, removes the old files, closes the catalog, and shows the quit
+  /// prompt. The next launch reads the new location.
+  func moveCatalog(to url: URL) {
+    guard !moving else { return }
+    let inside = url == dataFolder || url.path.hasPrefix(dataFolder.path + "/")
+    if inside {
+      show(MoveInsideError(), "Shelfmark cannot move the catalog")
+      return
+    }
+    guard refuseBusy("Shelfmark cannot move the catalog") else { return }
+    moving = true
+    Task { await runMove(to: url) }
+  }
+
+  /// Runs the move in the background until the app can quit.
+  private func runMove(to url: URL) async {
+    do {
+      try validateCatalogFolder(url, volumes: volumes)
+      // The check runs again: a scan can have started in the last moments.
+      guard scans.isEmpty, removing.isEmpty, maintenance == 0 else { throw BusyError() }
+      try validateCatalogFolder(url, volumes: volumes)
+      for scan in scans.values { scan.cancel() }
+      // New scans cannot start: `moving` is true. Wait for the work that runs now.
+      while !scans.isEmpty || !removing.isEmpty || maintenance > 0 {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      let folder = dataFolder
+      try await background { try ShelfmarkCore.moveCatalog(from: folder, to: url) }
+      let closer = closer
+      try await background { try closer.close() }
+      saveLocation(url)
+      awaitingRelaunch = true
+    } catch is CancellationError {
+      moving = false
+    } catch {
+      show(error, "Shelfmark cannot move the catalog")
+      moving = false
+    }
+  }
+
+  /// Stops a catalog change while a scan, a removal, or a move is running. It shows why.
+  private func refuseBusy(_ action: String) -> Bool {
+    guard !isBusy else {
+      show(BusyError(), action)
+      return false
+    }
+    return true
+  }
+
   /// Gives the URL of one result. It gives nil when the source is offline or the file is gone.
   func revealURL(of hit: SearchHit) -> URL? {
     guard let root = roots[hit.entry.sourceID] else { return nil }
@@ -272,6 +368,7 @@ final class AppModel {
 
   /// Saves the settings of a source. The settings change the next scan only.
   func update(_ source: Source) {
+    guard refuseBusy("Shelfmark cannot save the settings of “\(source.name)”") else { return }
     Task {
       do {
         let registry = registry
@@ -300,7 +397,9 @@ final class AppModel {
   /// runs. A scan that starts while the prune runs can lose a freshly made preview.
   /// The enricher remakes a lost preview when the next scan reads the file.
   private func prunePreviewsIfIdle() async {
-    guard scans.isEmpty, removing.isEmpty else { return }
+    guard scans.isEmpty, removing.isEmpty, maintenance == 0, !moving else { return }
+    maintenance += 1
+    defer { maintenance -= 1 }
     do {
       let browser = browser
       let store = previews
@@ -330,6 +429,16 @@ final class AppModel {
     switch error {
     case is OfflineError:
       "The source is offline."
+    case is BusyError:
+      "A scan, a removal, or another catalog change is running. Wait for it to finish."
+    case LocationError.notEmpty:
+      "The folder is not empty. Shelfmark moves the catalog into an empty folder only."
+    case LocationError.networkVolume:
+      "The folder is on a network volume. Shelfmark keeps the catalog on this Mac."
+    case is MoveInsideError:
+      "The new folder is inside the old catalog folder. Choose a folder outside it."
+    case MoveError.verificationFailed:
+      "The copy of the catalog is not identical to the original. The move stopped."
     case WalkError.rootUnreadable:
       "The folder cannot be read. The catalog keeps the data of the last scan."
     case SourceIdentifierError.folderNotFound:
@@ -344,6 +453,12 @@ final class AppModel {
 }
 
 private struct OfflineError: Error {}
+
+/// The app is busy. A scan, a removal, or a catalog change runs.
+private struct BusyError: Error {}
+
+/// The new folder of the catalog lies inside the old folder.
+private struct MoveInsideError: Error {}
 
 /// Runs tasks on Dispatch threads.
 ///

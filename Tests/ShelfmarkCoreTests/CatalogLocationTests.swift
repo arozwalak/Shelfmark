@@ -1,0 +1,167 @@
+import Foundation
+import GRDB
+import Testing
+
+@testable import ShelfmarkCore
+
+private struct FakeVolumes: VolumeProvider {
+  var volumes: [VolumeInfo]
+  func mountedVolumes() -> [VolumeInfo] { volumes }
+}
+
+/// One volume for the tests. The tests read the local flag only.
+private func volume(of root: URL, isLocal: Bool) -> VolumeInfo {
+  VolumeInfo(
+    root: root, uuid: nil, name: root.lastPathComponent, capacity: 1000, freeSpace: 500,
+    isLocal: isLocal, remountURL: nil)
+}
+
+struct CatalogLocationTests {
+  @Test func refusesNetworkVolume() throws {
+    let root = try makeTree(["target/": 0])
+    defer { try? FileManager.default.removeItem(at: root) }
+    // A deeper network volume wins over the local startup disk that contains it.
+    let volumes = FakeVolumes(volumes: [
+      volume(of: URL(fileURLWithPath: "/"), isLocal: true),
+      volume(of: root, isLocal: false),
+    ])
+
+    #expect(throws: LocationError.networkVolume) {
+      try validateCatalogFolder(root.appending(path: "target"), volumes: volumes)
+    }
+  }
+
+  @Test func refusesNonEmptyFolder() throws {
+    let root = try makeTree(["target/": 0, "target/data.sqlite": 0, "target/.DS_Store": 0])
+    defer { try? FileManager.default.removeItem(at: root) }
+    let volumes = FakeVolumes(volumes: [volume(of: URL(fileURLWithPath: "/"), isLocal: true)])
+
+    // An invisible file such as `.DS_Store` is content too.
+    #expect(throws: LocationError.notEmpty) {
+      try validateCatalogFolder(root.appending(path: "target"), volumes: volumes)
+    }
+  }
+
+  @Test func acceptsEmptyLocalFolder() throws {
+    let root = try makeTree(["target/": 0])
+    defer { try? FileManager.default.removeItem(at: root) }
+    let volumes = FakeVolumes(volumes: [volume(of: URL(fileURLWithPath: "/"), isLocal: true)])
+
+    try validateCatalogFolder(root.appending(path: "target"), volumes: volumes)
+  }
+
+  @Test func moveKeepsDatabaseAndPreviews() throws {
+    let files = FileManager.default
+    let from = try makeTree(["previews/ab/s1.png": 8, "previews/ab/s2.png": 12])
+    defer { try? files.removeItem(at: from) }
+    let catalog = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(draft("Disk"))
+    let scanID = try catalog.beginScan(sourceID: source.id)
+    try catalog.append([dir("a"), file("a/f.txt", 5)], scanID: scanID)
+    try catalog.finishScan(scanID)
+
+    let to = try makeTree([:])
+    defer { try? files.removeItem(at: to) }
+
+    try moveCatalog(from: from, to: to)
+
+    // The old folder and the files in it are gone.
+    #expect(!files.fileExists(atPath: from.path))
+    // The database opens at the new place and keeps the data.
+    let moved = try SQLiteCatalog(databaseURL: to.appending(path: "catalog.sqlite"))
+    #expect(try moved.sources().map(\.id) == [source.id])
+    let a = try #require(try moved.children(sourceID: source.id, parentID: nil).first)
+    #expect(a.name == "a")
+    #expect(a.isFolder)
+    #expect(a.size == 5)
+    #expect(try moved.children(sourceID: source.id, parentID: a.id).map(\.name) == ["f.txt"])
+    // The previews are exact copies of the files that `makeTree` wrote.
+    #expect(try Data(contentsOf: to.appending(path: "previews/ab/s1.png")) == Data(count: 8))
+    #expect(try Data(contentsOf: to.appending(path: "previews/ab/s2.png")) == Data(count: 12))
+  }
+
+  @Test func failedMoveLeavesOriginalIntact() throws {
+    let files = FileManager.default
+    let from = try makeTree(["previews/k/old.png": 6])
+    let unreadable = from.appending(path: "previews/k/old.png")
+    defer {
+      // The test made the file unreadable. Restore it, or the remove fails.
+      try? files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path)
+      try? files.removeItem(at: from)
+    }
+    let catalog = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(draft("Disk"))
+    let scanID = try catalog.beginScan(sourceID: source.id)
+    try catalog.append([file("f.txt", 3)], scanID: scanID)
+    try catalog.finishScan(scanID)
+
+    let to = try makeTree([:])
+    defer { try? files.removeItem(at: to) }
+
+    // The copy of this preview file fails late in the copy step.
+    try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+
+    #expect(throws: (any Error).self) { try moveCatalog(from: from, to: to) }
+
+    // The original database opens and keeps its data.
+    let reopened = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
+    #expect(try reopened.sources().map(\.id) == [source.id])
+    #expect(try reopened.children(sourceID: source.id, parentID: nil).map(\.name) == ["f.txt"])
+    // The preview file is still there.
+    #expect(files.fileExists(atPath: unreadable.path))
+    // The target holds nothing. The move cleaned the partial copy.
+    #expect(try files.contentsOfDirectory(atPath: to.path).isEmpty)
+  }
+
+  @Test func exportDuringStagedScanOpensWithLiveData() throws {
+    let folder = try makeTree([:])
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let catalog = try SQLiteCatalog(databaseURL: folder.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(draft("Disk"))
+    try scan(catalog, source, [file("old", 1)])
+    // A staged scan writes rows, but the live data of the source does not change.
+    let staged = try catalog.beginScan(sourceID: source.id)
+    try catalog.append([file("new", 2)], scanID: staged)
+
+    try catalog.export(to: folder.appending(path: "export.sqlite"))
+
+    let exported = try SQLiteCatalog(databaseURL: folder.appending(path: "export.sqlite"))
+    #expect(try exported.sources().map(\.id) == [source.id])
+    #expect(try rootNames(exported, source) == ["old"])
+    #expect(try rootNames(catalog, source) == ["old"])
+  }
+
+  // MARK: - Helpers
+
+  private func draft(_ name: String) -> SourceDraft {
+    SourceDraft(
+      kind: .disk, name: name, identity: .volume(uuid: "U-\(name)", subpath: ""),
+      capacity: 1000, freeSpace: 400, excludes: ["Caches"], previewsEnabled: true)
+  }
+
+  private func dir(_ path: String) -> NewEntry {
+    NewEntry(walked: WalkedEntry(relativePath: path, name: lastName(path), isFolder: true))
+  }
+
+  private func file(_ path: String, _ size: Int64) -> NewEntry {
+    NewEntry(walked: WalkedEntry(relativePath: path, name: lastName(path), size: size))
+  }
+
+  private func lastName(_ path: String) -> String {
+    String(decoding: path.utf8.split(separator: UInt8(ascii: "/")).last!, as: UTF8.self)
+  }
+
+  @discardableResult
+  private func scan(_ catalog: SQLiteCatalog, _ source: Source, _ entries: [NewEntry]) throws
+    -> Int64
+  {
+    let id = try catalog.beginScan(sourceID: source.id)
+    try catalog.append(entries, scanID: id)
+    try catalog.finishScan(id)
+    return id
+  }
+
+  private func rootNames(_ catalog: SQLiteCatalog, _ source: Source) throws -> [String] {
+    try catalog.children(sourceID: source.id, parentID: nil).map(\.name)
+  }
+}

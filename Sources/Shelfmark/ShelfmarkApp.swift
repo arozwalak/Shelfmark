@@ -20,7 +20,7 @@ struct ShelfmarkApp: App {
           ProgressView("Opening the catalog…")
         }
       }
-      .frame(width: 440, height: 320)
+      .frame(width: 440, height: 480)
     }
   }
 }
@@ -55,8 +55,10 @@ private struct StartView: View {
 
   /// The composition root. Only this function makes the concrete types of the core.
   private static func makeModel() async throws -> AppModel {
-    let dataFolder = URL.applicationSupportDirectory.appending(
-      path: "Shelfmark", directoryHint: .isDirectory)
+    // The move of the catalog sets the location. Without it, the catalog uses the default.
+    let dataFolder = UserDefaults.standard.string(forKey: "catalogFolder").map {
+      URL(filePath: $0, directoryHint: .isDirectory)
+    } ?? URL.applicationSupportDirectory.appending(path: "Shelfmark", directoryHint: .isDirectory)
     // The catalog can remove much old data when it opens. Do not do this on the main thread.
     let catalog = try await Task.detached {
       try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true)
@@ -77,6 +79,12 @@ private struct StartView: View {
           PreviewEnricher(maker: ImageIOPreviewMaker(), store: previews),
         ], previewStore: previews),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
+      volumes: SystemVolumeProvider(),
+      exporter: catalog,
+      closer: catalog,
+      saveLocation: { url in
+        UserDefaults.standard.set(url.path, forKey: "catalogFolder")
+      },
       dataFolder: dataFolder, previews: previews)
   }
 }
@@ -137,6 +145,16 @@ private struct MainView: View {
       Button("OK") {}
     } message: {
       Text($0)
+    }
+    .alert(
+      "The Catalog Moved",
+      isPresented: Binding(
+        get: { model.awaitingRelaunch }, set: { _ in })
+    ) {
+      Button("Quit Shelfmark") { NSApp.terminate(nil) }
+    } message: {
+      Text(
+        "Shelfmark closed the catalog database. Open Shelfmark again. It uses the catalog at the new location.")
     }
     .task { await model.refresh() }
     // A volume event can change which sources are connected.

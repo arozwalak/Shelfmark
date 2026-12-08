@@ -323,3 +323,22 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
     seconds.map(Date.init(timeIntervalSince1970:))
   }
 }
+
+// MARK: - Export and close
+
+extension SQLiteCatalog: CatalogExporter, CatalogCloser {
+  /// Writes a snapshot of the live catalog database to `url`.
+  ///
+  /// The backup of SQLite reads a consistent image while other work uses the
+  /// database. The file at `url` goes away if it exists already.
+  public func export(to url: URL) throws {
+    try? FileManager.default.removeItem(at: url)
+    let destination = try DatabaseQueue(path: url.path)
+    try pool.backup(to: destination, pagesPerStep: -1)
+  }
+
+  /// Ends the use of the database. The catalog does not answer after this.
+  public func close() throws {
+    try pool.close()
+  }
+}

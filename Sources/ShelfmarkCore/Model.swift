@@ -200,3 +200,14 @@ public protocol CatalogBrowser: Sendable {
   /// Gives the preview keys that the live scans use.
   func previewKeys() throws -> Set<String>
 }
+
+/// Writes the catalog database to a file that a reader opens at another place.
+public protocol CatalogExporter: Sendable {
+  /// Writes a snapshot of the live data of the catalog to `url`.
+  func export(to url: URL) throws
+}
+
+/// Ends the work with the catalog. The catalog does not answer after `close`.
+public protocol CatalogCloser: Sendable {
+  func close() throws
+}
