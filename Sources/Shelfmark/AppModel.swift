@@ -37,12 +37,15 @@ final class AppModel {
   private let search: any CatalogSearch
   private let scanner: SourceScanner
   private let identifier: SourceIdentifier
+  /// The store of the preview files.
+  let previews: any PreviewStore
   private let dataFolder: URL
   private let executor = BlockingExecutor()
 
   init(
     registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
-    scanner: SourceScanner, identifier: SourceIdentifier, dataFolder: URL
+    scanner: SourceScanner, identifier: SourceIdentifier, dataFolder: URL,
+    previews: any PreviewStore
   ) {
     self.registry = registry
     self.browser = browser
@@ -50,6 +53,7 @@ final class AppModel {
     self.scanner = scanner
     self.identifier = identifier
     self.dataFolder = dataFolder
+    self.previews = previews
   }
 
   var selectedSource: Source? { sources.first { $0.id == selectedID } }
@@ -124,6 +128,8 @@ final class AppModel {
       }
       await refresh()
       removing.remove(id)
+      // The removed source can leave preview files that no entry uses.
+      await prunePreviewsIfIdle()
     }
   }
 
@@ -214,6 +220,50 @@ final class AppModel {
       await refresh()
       progress[id] = nil
       scans[id] = nil
+      // A finished scan can leave preview files that no entry uses.
+      await prunePreviewsIfIdle()
+    }
+  }
+
+  /// Saves the settings of a source. The settings change the next scan only.
+  func update(_ source: Source) {
+    Task {
+      do {
+        let registry = registry
+        try await background { try registry.update(source) }
+      } catch {
+        show(error, "Shelfmark cannot save the settings of “\(source.name)”")
+      }
+      await refresh()
+    }
+  }
+
+  /// Gives the size of all preview files. It gives nil when the read fails.
+  func totalPreviewBytes() async -> Int64? {
+    let store = previews
+    do {
+      return try await background { try store.totalBytes() }
+    } catch {
+      show(error, "Shelfmark cannot read the preview size")
+      return nil
+    }
+  }
+
+  /// Removes the preview files that no live entry of the catalog uses.
+  ///
+  /// A running scan writes the keys of its next entries. Thus this runs when no scan
+  /// runs. A scan that starts while the prune runs can lose a freshly made preview.
+  /// The next scan of that file makes the preview again.
+  private func prunePreviewsIfIdle() async {
+    guard scans.isEmpty, removing.isEmpty else { return }
+    do {
+      let browser = browser
+      let store = previews
+      try await background {
+        try store.prune(keeping: try browser.previewKeys())
+      }
+    } catch {
+      show(error, "Shelfmark cannot clean up the previews")
     }
   }
 

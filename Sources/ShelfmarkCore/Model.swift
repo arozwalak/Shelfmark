@@ -197,4 +197,6 @@ public protocol ScanWriter: Sendable {
 public protocol CatalogBrowser: Sendable {
   /// Gives the items of one folder in the live scan. A nil `parentID` is the source root.
   func children(sourceID: Int64, parentID: Int64?) throws -> [Entry]
+  /// Gives the preview keys that the live scans use.
+  func previewKeys() throws -> Set<String>
 }

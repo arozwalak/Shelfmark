@@ -293,6 +293,18 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
     }
   }
 
+  public func previewKeys() throws -> Set<String> {
+    try pool.read { db in
+      Set(try String.fetchAll(
+        db,
+        sql: """
+          SELECT DISTINCT entry.previewKey FROM entry
+          JOIN source ON entry.scanID = source.currentScanID
+          WHERE entry.previewKey IS NOT NULL
+          """))
+    }
+  }
+
   static func entry(_ row: Row) -> Entry {
     Entry(
       id: row["id"], sourceID: row["sourceID"], parentID: row["parentID"], name: row["name"],

@@ -5,18 +5,30 @@ import SwiftUI
 
 @main
 struct ShelfmarkApp: App {
+  @State private var model: AppModel?
+  @State private var failure: String?
+
   var body: some Scene {
-    // The app has one window. A second model on the same catalog is not safe.
     Window("Shelfmark", id: "main") {
-      StartView()
+      StartView(model: $model, failure: $failure)
+    }
+    Settings {
+      Group {
+        if let model {
+          SettingsView(model: model)
+        } else {
+          ProgressView("Opening the catalog…")
+        }
+      }
+      .frame(width: 440, height: 320)
     }
   }
 }
 
 /// Builds the app and shows the main view, or the cause of a failure.
 private struct StartView: View {
-  @State private var model: AppModel?
-  @State private var failure: String?
+  @Binding var model: AppModel?
+  @Binding var failure: String?
 
   var body: some View {
     Group {
@@ -50,15 +62,20 @@ private struct StartView: View {
       try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true)
       return try SQLiteCatalog(databaseURL: dataFolder.appending(path: "catalog.sqlite"))
     }.value
+    let previews = FolderPreviewStore(
+      folder: dataFolder.appending(path: "previews", directoryHint: .isDirectory))
     return AppModel(
       registry: catalog,
       browser: catalog,
       search: catalog,
       scanner: SourceScanner(
         walker: FileSystemWalker(), writer: catalog,
-        enrichers: [FingerprintEnricher(SampleFingerprinter())]),
+        enrichers: [
+          FingerprintEnricher(SampleFingerprinter()),
+          PreviewEnricher(maker: ImageIOPreviewMaker(), store: previews),
+        ]),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
-      dataFolder: dataFolder)
+      dataFolder: dataFolder, previews: previews)
   }
 }
 

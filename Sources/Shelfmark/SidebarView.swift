@@ -19,6 +19,9 @@ struct SidebarView: View {
     }
     .toolbar {
       Button("Add Source", systemImage: "plus") { isAdding = true }
+      SettingsLink {
+        Label("Settings", systemImage: "gearshape")
+      }
       if let source = model.selectedSource {
         Menu("Source Actions", systemImage: "ellipsis.circle") { actions(for: source) }
       }
