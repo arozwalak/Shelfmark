@@ -79,7 +79,8 @@ struct InspectorView: View {
     } label: {
       Label("Reveal in Finder", systemImage: "folder")
     }
-    .disabled(model.revealURL(of: hit) == nil)
+    // The gate is the roots only. A stat of a stale share must not run on the main thread.
+    .disabled(!isConnected)
     .help(isConnected ? "Opens Finder and selects the item." : "The source is offline.")
   }
 }
