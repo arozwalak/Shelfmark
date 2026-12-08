@@ -96,13 +96,11 @@ private struct UnreadableView: View {
   }
 }
 
-/// The folders that the user opened, and their items.
+/// Reads the folders of the outline when the user opens them.
 @MainActor @Observable
 private final class FolderTree {
-  private(set) var top: [Entry]?
+  private(set) var outline: OutlineRows?
   private(set) var didFail = false
-  private var folders: [Int64: [Entry]] = [:]
-  private var open: Set<Int64> = []
 
   private let model: AppModel
   private let sourceID: Int64
@@ -113,27 +111,24 @@ private final class FolderTree {
   }
 
   func loadTop() async {
-    top = await model.children(sourceID: sourceID, parentID: nil)
-    didFail = top == nil
+    guard outline == nil else { return }
+    let items = await model.children(sourceID: sourceID, parentID: nil)
+    outline = items.map { OutlineRows(top: $0) }
+    didFail = items == nil
   }
 
-  func isOpen(_ id: Int64) -> Bool { open.contains(id) }
-
-  func items(_ id: Int64) -> [Entry]? { folders[id] }
-
-  /// Opens or closes a folder. It reads the items of a folder when the folder first opens.
-  func setOpen(_ isOpen: Bool, _ id: Int64) {
-    guard isOpen else {
-      open.remove(id)
+  func toggle(_ row: OutlineRows.Row) {
+    let id = row.id
+    guard !row.isOpen else {
+      outline?.close(id)
       return
     }
-    open.insert(id)
-    guard folders[id] == nil else { return }
+    guard outline?.open(id) == true else { return }
     Task {
       if let items = await model.children(sourceID: sourceID, parentID: id) {
-        folders[id] = items
+        outline?.insert(items, under: id)
       } else {
-        open.remove(id)
+        outline?.close(id)
       }
     }
   }
@@ -148,15 +143,15 @@ private struct FolderOutline: View {
 
   var body: some View {
     List {
-      ForEach(tree.top ?? []) { entry in
-        EntryRow(tree: tree, entry: entry)
+      ForEach(tree.outline?.rows ?? []) { row in
+        EntryRow(row: row) { tree.toggle(row) }
       }
     }
     .overlay {
       if tree.didFail {
         ContentUnavailableView("Cannot Read the Catalog", systemImage: "exclamationmark.triangle")
-      } else if let top = tree.top {
-        if top.isEmpty { ContentUnavailableView("No Items", systemImage: "folder") }
+      } else if let outline = tree.outline {
+        if outline.rows.isEmpty { ContentUnavailableView("No Items", systemImage: "folder") }
       } else {
         ProgressView()
       }
@@ -165,31 +160,31 @@ private struct FolderOutline: View {
   }
 }
 
+/// One row of the outline.
+///
+/// The body must always be one view. If not, `List` makes the body of each row at once.
 private struct EntryRow: View {
-  let tree: FolderTree
-  let entry: Entry
+  let row: OutlineRows.Row
+  let toggle: () -> Void
+
+  private var entry: Entry { row.entry }
 
   var body: some View {
-    if entry.isFolder {
-      DisclosureGroup(
-        isExpanded: Binding(
-          get: { tree.isOpen(entry.id) }, set: { tree.setOpen($0, entry.id) })
-      ) {
-        if let items = tree.items(entry.id) {
-          ForEach(items) { EntryRow(tree: tree, entry: $0) }
-        } else {
-          ProgressView().controlSize(.small)
-        }
-      } label: {
-        label
-      }
-    } else {
-      label
-    }
-  }
-
-  private var label: some View {
     HStack {
+      ZStack {
+        if row.isLoading {
+          ProgressView().controlSize(.mini)
+        } else if entry.isFolder {
+          Button(action: toggle) {
+            Image(systemName: row.isOpen ? "chevron.down" : "chevron.right")
+              .frame(width: 14, height: 14)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(row.isOpen ? "Close \(entry.name)" : "Open \(entry.name)")
+        }
+      }
+      .frame(width: 14)
       Label(entry.name, systemImage: entry.isFolder ? "folder" : "doc")
         .lineLimit(1).truncationMode(.middle)
       Spacer()
@@ -201,5 +196,6 @@ private struct EntryRow: View {
         .foregroundStyle(.secondary).monospacedDigit()
         .frame(width: 90, alignment: .trailing)
     }
+    .padding(.leading, CGFloat(row.depth) * 16)
   }
 }
