@@ -8,6 +8,9 @@ struct PendingScan {
   var root: URL
 }
 
+/// The screen that the detail column shows.
+enum Screen { case browse, search }
+
 /// The state of the window and the actions of the user.
 ///
 /// All catalog and file system calls go to threads that can block. The main thread stays free.
@@ -24,23 +27,26 @@ final class AppModel {
   private(set) var errors: [String] = []
   var selectedID: Int64?
   var pendingScan: PendingScan?
+  var screen: Screen = .browse
 
   private var scans: [Int64: Task<ScanReport, any Error>] = [:]
   private var refreshCount = 0
 
   private let registry: any SourceRegistry
   private let browser: any CatalogBrowser
+  private let search: any CatalogSearch
   private let scanner: SourceScanner
   private let identifier: SourceIdentifier
   private let dataFolder: URL
   private let executor = BlockingExecutor()
 
   init(
-    registry: any SourceRegistry, browser: any CatalogBrowser, scanner: SourceScanner,
-    identifier: SourceIdentifier, dataFolder: URL
+    registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
+    scanner: SourceScanner, identifier: SourceIdentifier, dataFolder: URL
   ) {
     self.registry = registry
     self.browser = browser
+    self.search = search
     self.scanner = scanner
     self.identifier = identifier
     self.dataFolder = dataFolder
@@ -156,6 +162,28 @@ final class AppModel {
       show(error, "Shelfmark cannot read the folder")
       return nil
     }
+  }
+
+  /// Starts one page of a search off the main thread. The caller cancels the task.
+  ///
+  /// The caller waits for the result with a cancellation handler that cancels this task.
+  func searchTask(_ query: SearchQuery, limit: Int, offset: Int) -> Task<[SearchHit], any Error> {
+    let search = search
+    return Task.detached(executorPreference: executor) {
+      try search.search(query, limit: limit, offset: offset)
+    }
+  }
+
+  /// Gives the URL of one result. It gives nil when the source is offline or the file is gone.
+  func revealURL(of hit: SearchHit) -> URL? {
+    guard let root = roots[hit.entry.sourceID] else { return nil }
+    let url = root.appending(path: hit.path)
+    var isFolder: ObjCBool = false
+    // The source can go offline after the last refresh of the roots.
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else {
+      return nil
+    }
+    return url
   }
 
   private func start(_ source: Source, confirmedRoot: URL?) {

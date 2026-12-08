@@ -53,6 +53,7 @@ private struct StartView: View {
     return AppModel(
       registry: catalog,
       browser: catalog,
+      search: catalog,
       scanner: SourceScanner(walker: FileSystemWalker(), writer: catalog, enrichers: []),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
       dataFolder: dataFolder)
@@ -61,6 +62,7 @@ private struct StartView: View {
 
 private struct MainView: View {
   @Bindable var model: AppModel
+  @State private var search = SearchModel()
 
   private static var volumeEvents: some Publisher<Notification, Never> {
     let center = NSWorkspace.shared.notificationCenter
@@ -75,20 +77,32 @@ private struct MainView: View {
       SidebarView(model: model)
         .navigationSplitViewColumnWidth(min: 220, ideal: 260)
     } detail: {
-      BrowserView(model: model)
-        .alert(
-          "Is this the correct disk?",
-          isPresented: Binding(
-            get: { model.pendingScan != nil }, set: { if !$0 { model.pendingScan = nil } }),
-          presenting: model.pendingScan
-        ) { pending in
-          Button("Scan") { model.confirmScan(pending) }
-          Button("Cancel", role: .cancel) {}
-        } message: { pending in
-          Text(
-            "This volume has no unique identifier. “\(pending.source.name)” matches \(pending.root.path) by name and capacity only. A scan replaces the catalog data of this source."
-          )
+      Group {
+        switch model.screen {
+        case .browse: BrowserView(model: model)
+        case .search: SearchView(model: model, search: search)
         }
+      }
+      .alert(
+        "Is this the correct disk?",
+        isPresented: Binding(
+          get: { model.pendingScan != nil }, set: { if !$0 { model.pendingScan = nil } }),
+        presenting: model.pendingScan
+      ) { pending in
+        Button("Scan") { model.confirmScan(pending) }
+        Button("Cancel", role: .cancel) {}
+      } message: { pending in
+        Text(
+          "This volume has no unique identifier. “\(pending.source.name)” matches \(pending.root.path) by name and capacity only. A scan replaces the catalog data of this source."
+        )
+      }
+    }
+    .toolbar {
+      Picker("Screen", selection: $model.screen) {
+        Text("Browse").tag(Screen.browse)
+        Text("Search").tag(Screen.search)
+      }
+      .pickerStyle(.segmented)
     }
     .alert(
       "Shelfmark",
