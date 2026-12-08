@@ -28,11 +28,17 @@ public struct SourceScanner: Sendable {
   private let walker: any FileWalker
   private let writer: any ScanWriter
   private let enrichers: [any EntryEnricher]
+  /// The store of the preview files. It tells if a stored preview key is still alive.
+  private let previewStore: (any PreviewStore)?
 
-  public init(walker: any FileWalker, writer: any ScanWriter, enrichers: [any EntryEnricher]) {
+  public init(
+    walker: any FileWalker, writer: any ScanWriter, enrichers: [any EntryEnricher],
+    previewStore: (any PreviewStore)? = nil
+  ) {
     self.walker = walker
     self.writer = writer
     self.enrichers = enrichers
+    self.previewStore = previewStore
   }
 
   /// Scans `root` and makes the result the live data of `source`.
@@ -78,7 +84,10 @@ public struct SourceScanner: Sendable {
         if !item.isFolder, !item.isSymlink {
           // A read of a dataless file downloads it. Thus the scan uses the stored data.
           if item.isDataless {
-            try keepStoredData(&entry, previous: &previous)
+            let heals = try keepStoredData(&entry, previous: &previous)
+            if heals, !enrichers.isEmpty {
+              try enrich(&entry, source: source, root: root, previous: &previous)
+            }
           } else if !enrichers.isEmpty {
             try enrich(&entry, source: source, root: root, previous: &previous)
           }
@@ -105,13 +114,22 @@ public struct SourceScanner: Sendable {
       files: totals.files, folders: totals.folders, bytes: totals.bytes, unreadable: unreadable)
   }
 
-  /// Copies the data of the last finished scan to a file that did not change.
-  private func keepStoredData(_ entry: inout NewEntry, previous: inout PreviousFiles) throws {
+  /// Copies the data of the last finished scan to a file that did not change. It gives
+  /// true when the enrichers must run again. That is when the stored preview key names
+  /// no file in the store. A changed dataless file never goes to the enrichers, because
+  /// a read of a dataless file downloads it.
+  private func keepStoredData(
+    _ entry: inout NewEntry, previous: inout PreviousFiles
+  ) throws -> Bool {
     guard let file = try previous.file(entry.walked),
       file.size == entry.walked.size, file.modified == entry.walked.modified
-    else { return }
+    else { return false }
     entry.fingerprint = file.fingerprint
     entry.previewKey = file.previewKey
+    // The fingerprint stays stored. A dead key heals without a read of the file.
+    // With no store, the scan cannot check the key. Then it keeps the old behavior.
+    guard let store = previewStore, let key = file.previewKey else { return false }
+    return !store.contains(key)
   }
 
   private func enrich(

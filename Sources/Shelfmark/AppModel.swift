@@ -253,7 +253,7 @@ final class AppModel {
   ///
   /// A running scan writes the keys of its next entries. Thus this runs when no scan
   /// runs. A scan that starts while the prune runs can lose a freshly made preview.
-  /// The next scan of that file makes the preview again.
+  /// The enricher remakes a lost preview when the next scan reads the file.
   private func prunePreviewsIfIdle() async {
     guard scans.isEmpty, removing.isEmpty else { return }
     do {

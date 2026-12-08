@@ -152,6 +152,8 @@ public struct FolderPreviewStore: PreviewStore {
 /// Makes and stores a preview for the image files that a scan reads.
 ///
 /// The scan must run `FingerprintEnricher` first. The preview key is the fingerprint.
+/// The enricher remakes a preview when the store lost its file. The scanner sends a
+/// dataless file here for that reason alone.
 public struct PreviewEnricher: EntryEnricher {
   private let maker: any PreviewMaker
   private let store: any PreviewStore
@@ -164,13 +166,16 @@ public struct PreviewEnricher: EntryEnricher {
   public func enrich(_ entry: inout NewEntry, at url: URL, previous: PreviousFile?, source: Source) {
     let item = entry.walked
     guard
-      source.previewsEnabled, !item.isFolder, !item.isSymlink, !item.isDataless,
+      source.previewsEnabled, !item.isFolder, !item.isSymlink,
       typeGroup(forExtension: (item.name as NSString).pathExtension) == .image,
       !Self.isInApp(item.relativePath), let fingerprint = entry.fingerprint
     else { return }
     let key = Self.key(fingerprint)
     // An unchanged file keeps its stored preview. The maker need not read the file.
-    if let previous, previous.fingerprint == fingerprint, let stored = previous.previewKey {
+    // The store must still hold the file. A dead key falls through and gets remade.
+    if let previous, previous.fingerprint == fingerprint, let stored = previous.previewKey,
+      store.contains(stored)
+    {
       entry.previewKey = stored
       return
     }

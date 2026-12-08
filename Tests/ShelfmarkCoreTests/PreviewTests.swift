@@ -118,6 +118,7 @@ struct PreviewTests {
   @Test func reusesStoredPreviewOfUnchangedFile() throws {
     let world = PreviewWorld()
     defer { world.remove() }
+    try world.store.save(Data([1]), key: storedKey)
     let modified = Date(timeIntervalSince1970: 100.5)
     let fingerprint = Data(repeating: 0x0A, count: 32)
     var entry = NewEntry(
@@ -130,6 +131,26 @@ struct PreviewTests {
 
     #expect(entry.previewKey == storedKey)
     #expect(world.maker.calls == 0)
+  }
+
+  /// The stored key names a file that the store does not have. The enricher does not
+  /// trust the key. The maker remakes the preview under the key of the fingerprint.
+  @Test func remakesPreviewWhenStoredKeyIsDead() throws {
+    let world = PreviewWorld()
+    defer { world.remove() }
+    let modified = Date(timeIntervalSince1970: 100.5)
+    let fingerprint = Data(repeating: 0x0A, count: 32)
+    var entry = NewEntry(
+      walked: WalkedEntry(relativePath: "x.jpg", name: "x.jpg", size: 10, modified: modified),
+      fingerprint: fingerprint)
+    let previous = PreviousFile(
+      size: 10, modified: modified, fingerprint: fingerprint, previewKey: storedKey)
+
+    world.enricher.enrich(&entry, at: world.sourceURL("x.jpg"), previous: previous, source: world.source)
+
+    #expect(entry.previewKey == Self.hex(fingerprint))
+    #expect(world.maker.calls == 1)
+    #expect(world.store.contains(Self.hex(fingerprint)))
   }
 
   /// The enricher skips the files that give no preview and stores none.
@@ -239,6 +260,48 @@ struct PreviewTests {
 
     #expect(try catalog.previewKeys() == ["aa01", "dd01"])
   }
+
+  /// The last scan stored an unchanged dataless file with a preview key that the store
+  /// does not have. The rescan keeps the stored fingerprint, drops the dead key and
+  /// remakes the preview. The fingerprinter does not read the dataless file again.
+  @Test func remakesThePreviewOfUnchangedDatalessFile() throws {
+    let folder = try makeTree(["root/": 0])
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = FolderPreviewStore(folder: folder.appending(path: "previews"))
+    let maker = CountingMaker()
+    let catalog = try SQLiteCatalog(databaseURL: folder.appending(path: "catalog.sqlite"))
+    let source = try catalog.addSource(
+      SourceDraft(kind: .folder, name: "D", identity: .volume(uuid: "U", subpath: "")))
+    let modified = Date(timeIntervalSince1970: 100.5)
+    let fingerprint = Data([1, 2])
+    let live = try catalog.beginScan(sourceID: source.id)
+    try catalog.append(
+      [NewEntry(
+        walked: WalkedEntry(
+          relativePath: "cloud.jpg", name: "cloud.jpg", size: 5, modified: modified),
+        fingerprint: fingerprint, previewKey: storedKey)], scanID: live)
+    try catalog.finishScan(live)
+
+    let scanner = SourceScanner(
+      walker: PreviewWalker { _, _, visit in
+        try visit(.entry(
+          WalkedEntry(
+            relativePath: "cloud.jpg", name: "cloud.jpg", isDataless: true, size: 5,
+            modified: modified)))
+      },
+      writer: catalog,
+      enrichers: [FingerprintEnricher(SampleFingerprinter()), PreviewEnricher(maker: maker, store: store)],
+      previewStore: store)
+    try scanner.scan(source, root: folder.appending(path: "root"), progress: { _ in })
+
+    let stored = try #require(
+      try catalog.children(sourceID: source.id, parentID: nil).first)
+    #expect(stored.fingerprint == fingerprint)
+    #expect(stored.previewKey == Self.hex(fingerprint))
+    #expect(maker.calls == 1)
+    #expect(store.contains(Self.hex(fingerprint)))
+    #expect(!store.contains(storedKey))
+  }
 }
 
 // MARK: - Helpers
@@ -293,8 +356,19 @@ private struct TempFolder {
   }
 }
 
-private final class CountingMaker: PreviewMaker, @unchecked Sendable {
-  private let count = Mutex(0)
+private struct PreviewWalker: FileWalker {
+  let body: @Sendable (URL, [String], (WalkEvent) throws -> Void) throws -> Void
+
+  init(_ body: @escaping @Sendable (URL, [String], (WalkEvent) throws -> Void) throws -> Void) {
+    self.body = body
+  }
+
+  func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws {
+    try body(root, excludes, visit)
+  }
+}
+
+private final class CountingMaker: PreviewMaker, @unchecked Sendable {  private let count = Mutex(0)
 
   var calls: Int { count.withLock { $0 } }
 
