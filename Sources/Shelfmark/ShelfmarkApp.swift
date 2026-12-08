@@ -1,10 +1,117 @@
+import AppKit
+import Combine
+import ShelfmarkCore
 import SwiftUI
 
 @main
 struct ShelfmarkApp: App {
   var body: some Scene {
-    WindowGroup {
-      EmptyView()
+    // The app has one window. A second model on the same catalog is not safe.
+    Window("Shelfmark", id: "main") {
+      StartView()
     }
+  }
+}
+
+/// Builds the app and shows the main view, or the cause of a failure.
+private struct StartView: View {
+  @State private var model: AppModel?
+  @State private var failure: String?
+
+  var body: some View {
+    Group {
+      if let model {
+        MainView(model: model)
+      } else if let failure {
+        ContentUnavailableView(
+          "Shelfmark Cannot Open the Catalog", systemImage: "exclamationmark.triangle",
+          description: Text(failure))
+      } else {
+        ProgressView("Opening the catalog…")
+      }
+    }
+    .frame(minWidth: 720, minHeight: 420)
+    .task {
+      guard model == nil else { return }
+      do {
+        model = try await Self.makeModel()
+      } catch {
+        failure = String(describing: error)
+      }
+    }
+  }
+
+  /// The composition root. Only this function makes the concrete types of the core.
+  private static func makeModel() async throws -> AppModel {
+    let dataFolder = URL.applicationSupportDirectory.appending(
+      path: "Shelfmark", directoryHint: .isDirectory)
+    // The catalog can remove much old data when it opens. Do not do this on the main thread.
+    let catalog = try await Task.detached {
+      try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true)
+      return try SQLiteCatalog(databaseURL: dataFolder.appending(path: "catalog.sqlite"))
+    }.value
+    return AppModel(
+      registry: catalog,
+      browser: catalog,
+      scanner: SourceScanner(walker: FileSystemWalker(), writer: catalog, enrichers: []),
+      identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
+      dataFolder: dataFolder)
+  }
+}
+
+private struct MainView: View {
+  @Bindable var model: AppModel
+
+  private static var volumeEvents: some Publisher<Notification, Never> {
+    let center = NSWorkspace.shared.notificationCenter
+    return center.publisher(for: NSWorkspace.didMountNotification)
+      .merge(
+        with: center.publisher(for: NSWorkspace.didUnmountNotification),
+        center.publisher(for: NSWorkspace.didRenameVolumeNotification))
+  }
+
+  var body: some View {
+    NavigationSplitView {
+      SidebarView(model: model)
+        .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+    } detail: {
+      BrowserView(model: model)
+        .alert(
+          "Is this the correct disk?",
+          isPresented: Binding(
+            get: { model.pendingScan != nil }, set: { if !$0 { model.pendingScan = nil } }),
+          presenting: model.pendingScan
+        ) { pending in
+          Button("Scan") { model.confirmScan(pending) }
+          Button("Cancel", role: .cancel) {}
+        } message: { pending in
+          Text(
+            "This volume has no unique identifier. “\(pending.source.name)” matches \(pending.root.path) by name and capacity only. A scan replaces the catalog data of this source."
+          )
+        }
+    }
+    .alert(
+      "Shelfmark",
+      isPresented: Binding(
+        get: { !model.errors.isEmpty }, set: { if !$0 { model.dismissError() } }),
+      presenting: model.errors.first
+    ) { _ in
+      Button("OK") {}
+    } message: {
+      Text($0)
+    }
+    .task { await model.refresh() }
+    // A volume event can change which sources are connected.
+    .onReceive(Self.volumeEvents) { _ in refresh() }
+    // A user can remove a source folder in a different app.
+    .onReceive(
+      NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+    ) { _ in
+      refresh()
+    }
+  }
+
+  private func refresh() {
+    Task { await model.refresh() }
   }
 }

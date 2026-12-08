@@ -151,19 +151,19 @@ public struct SourceIdentifier: Sendable {
     return address.string
   }
 
-  /// Gives the path without symbolic links and firmlinks, with the name bytes of the disk.
-  private func canonicalPath(_ folder: URL) throws -> String {
-    guard let real = realpath(folder.path, nil) else {
-      throw SourceIdentifierError.folderNotFound
-    }
-    defer { free(real) }
-    // `realpath` keeps a firmlink path such as `/System/Volumes/Data/Users`.
-    let url = byteExactURL(String(cString: real), isDirectory: true)
-    let values = try? url.resourceValues(forKeys: [.canonicalPathKey])
-    return values?.canonicalPath ?? String(cString: real)
-  }
-
   private func components(_ path: String) -> [Substring] {
     path.split(separator: "/")
   }
+}
+
+/// Gives the path without symbolic links and firmlinks, with the name bytes of the disk.
+func canonicalPath(_ folder: URL) throws -> String {
+  guard let real = realpath(folder.path, nil) else {
+    throw SourceIdentifierError.folderNotFound
+  }
+  defer { free(real) }
+  // `realpath` keeps a firmlink path such as `/System/Volumes/Data/Users`.
+  let url = byteExactURL(String(cString: real), isDirectory: true)
+  let values = try? url.resourceValues(forKeys: [.canonicalPathKey])
+  return values?.canonicalPath ?? String(cString: real)
 }
