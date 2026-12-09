@@ -104,6 +104,10 @@ public struct SourceScanner: Sendable {
     if !batch.isEmpty {
       try writer.append(batch, scanID: scanID)
     }
+    // `finishScan` keeps the old rows of these subtrees: a permission lapse is not a deletion.
+    if !unreadable.isEmpty {
+      try writer.markUnreadable(unreadable, scanID: scanID)
+    }
     return ScanReport(
       files: totals.files, folders: totals.folders, bytes: totals.bytes, unreadable: unreadable)
   }

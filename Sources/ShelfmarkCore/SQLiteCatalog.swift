@@ -79,6 +79,13 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       // catalog read the page in order instead of sorting a full scan.
       try db.create(indexOn: "entry", columns: ["nameKey"])
     }
+    migrator.registerMigration("v5") { db in
+      // An unreadable subfolder of a finished scan keeps the rows of the last readable scan.
+      try db.create(table: "scanUnreadable") { t in
+        t.column("scanID", .integer).notNull().references("scan", onDelete: .cascade)
+        t.column("path", .text).notNull()
+      }
+    }
     return migrator
   }
 
@@ -212,9 +219,21 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
     return id
   }
 
+  public func markUnreadable(_ paths: [String], scanID: Int64) throws {
+    try pool.write { db in
+      for path in paths {
+        try db.execute(
+          sql: "INSERT INTO scanUnreadable (scanID, path) VALUES (?, ?)",
+          arguments: [scanID, path])
+      }
+    }
+  }
+
   public func finishScan(_ scanID: Int64) throws {
     try pool.write { db in
       let sourceID = try Self.sourceID(db, ofStagedScan: scanID)
+      // The carry-over must come first, so the folder sizes sum the carried rows too.
+      try Self.carryOverUnreadable(db, sourceID: sourceID, stagedScan: scanID)
       try Self.sumFolderSizes(db, scanID: scanID)
       try db.execute(
         sql: "UPDATE source SET currentScanID = ?, lastScan = ? WHERE id = ?",
@@ -222,6 +241,57 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       // A newer staged scan of this source stays.
       try db.execute(
         sql: "DELETE FROM scan WHERE sourceID = ? AND id < ?", arguments: [sourceID, scanID])
+    }
+  }
+
+  /// Adds the rows of the last readable scan under each unreadable subfolder.
+  ///
+  /// The carried rows keep the data of their last read: the fingerprint and the preview
+  /// key of an unchanged file survive a permission lapse. The scan reports the path.
+  ///
+  /// The carry-over copies a subtree only when both scans know the folder row: the walk
+  /// of the new scan read the folder, so a full removal of the folder is a real deletion.
+  private static func carryOverUnreadable(_ db: Database, sourceID: Int64, stagedScan: Int64)
+    throws
+  {
+    let liveScan = try Int64.fetchOne(
+      db, sql: "SELECT currentScanID FROM source WHERE id = ?", arguments: [sourceID])
+    guard let liveScan else { return }
+    let paths = try String.fetchAll(
+      db, sql: "SELECT path FROM scanUnreadable WHERE scanID = ?", arguments: [stagedScan])
+    for path in paths {
+      guard let oldID = try? Self.folderID(db, scanID: liveScan, path: Data(path.utf8)),
+        let newID = try? Self.folderID(db, scanID: stagedScan, path: Data(path.utf8))
+      else { continue }
+      var pending = [(old: oldID, new: newID)]
+      while !pending.isEmpty {
+        let (oldParent, newParent) = pending.removeFirst()
+        let rows = try Row.fetchAll(
+          db,
+          sql: """
+            SELECT id, isFolder, name, nameKey, size, created, modified,
+              ext, typeGroup, fileID, fingerprint, previewKey
+            FROM entry WHERE scanID = ? AND parentID = ? ORDER BY id
+            """,
+          arguments: [liveScan, oldParent])
+        for row in rows {
+          try db.execute(
+            sql: """
+              INSERT INTO entry
+                (scanID, parentID, name, nameKey, isFolder, size, created, modified,
+                 ext, typeGroup, fileID, fingerprint, previewKey)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              """,
+            arguments: [
+              stagedScan, newParent, row["name"], row["nameKey"], row["isFolder"],
+              row["size"], row["created"], row["modified"], row["ext"], row["typeGroup"],
+              row["fileID"], row["fingerprint"], row["previewKey"],
+            ])
+          if row["isFolder"] {
+            pending.append((row["id"], db.lastInsertedRowID))
+          }
+        }
+      }
     }
   }
 

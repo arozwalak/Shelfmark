@@ -184,6 +184,10 @@ public protocol ScanWriter: Sendable {
   func beginScan(sourceID: Int64) throws -> Int64
   /// Adds entries to a scan. A folder must come before its contents.
   func append(_ entries: [NewEntry], scanID: Int64) throws
+  /// Records the relative paths of the subfolders that this scan cannot read.
+  ///
+  /// `finishScan` keeps the rows of the last readable scan of each recorded path.
+  func markUnreadable(_ paths: [String], scanID: Int64) throws
   /// Makes the scan the live data of its source.
   func finishScan(_ scanID: Int64) throws
   /// Removes a scan that is not finished. It does not remove the live scan.

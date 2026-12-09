@@ -291,6 +291,94 @@ struct ScannerTests {
     #expect(Array(call.urlPath.utf8) == Array((world.root.path + "/" + name).utf8))
   }
 
+  /// Artur's decision 2026-12-09: a permission lapse in a rescan keeps the rows of the
+  /// last readable scan of that subfolder. The report still lists the unreadable path.
+  @Test func rescanKeepsTheRowsOfAnUnreadableSubfolder() throws {
+    let world = try World()
+    defer { world.remove() }
+    try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(dir("a"))
+        try visit(dir("a/locked"))
+        try visit(file("a/locked/gone", 5))
+        try visit(file("a/fresh", 1))
+      },
+      enrichers: [FingerprintStub(), PreviewKeyStub()])
+    let before = try #require(
+      try world.catalog.previousChildren(
+        sourceID: world.source.id, folderPath: "a/locked")[Data("gone".utf8)])
+
+    let report = try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(dir("a"))
+        try visit(dir("a/locked"))
+        try visit(.unreadable("a/locked"))
+        try visit(file("a/fresh", 1))
+      },
+      enrichers: [FingerprintStub(), PreviewKeyStub()])
+
+    #expect(report.unreadable == ["a/locked"])
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+      .first { $0.name == "locked" })
+    let kept = try world.catalog.children(sourceID: world.source.id, parentID: locked.id)
+    #expect(kept.map(\.name) == ["gone"])
+    #expect(kept.first?.size == 5)
+    #expect(kept.first?.fingerprint == Data([9]))
+    #expect(kept.first?.previewKey == "key-1")
+    #expect(a.size == 6)
+    // The carried row answers the reuse questions of the next scan.
+    let carried = try #require(
+      try world.catalog.previousChildren(
+        sourceID: world.source.id, folderPath: "a/locked")[Data("gone".utf8)])
+    #expect(carried.fingerprint == before.fingerprint)
+    #expect(carried.previewKey == before.previewKey)
+  }
+
+  /// A first scan has no old rows. The unreadable subfolder stays empty in the catalog.
+  @Test func firstScanWithAnUnreadableSubfolderKeepsNothing() throws {
+    let world = try World()
+    defer { world.remove() }
+
+    let report = try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(dir("a"))
+        try visit(dir("a/locked"))
+        try visit(.unreadable("a/locked"))
+      })
+
+    #expect(report.unreadable == ["a/locked"])
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+      .first)
+    #expect(try world.catalog.children(sourceID: world.source.id, parentID: locked.id).map(\.name)
+      == [])
+  }
+
+  /// A folder that the rescan does not visit at all is a deletion, not a permission lapse.
+  @Test func rescanWithoutTheSubfolderDeletesItsRows() throws {
+    let world = try World()
+    defer { world.remove() }
+    try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(dir("a"))
+        try visit(dir("a/locked"))
+        try visit(file("a/locked/gone", 5))
+        try visit(file("a/fresh", 1))
+      })
+
+    try world.scan(
+      FakeWalker { _, _, visit in
+        try visit(dir("a"))
+        try visit(file("a/fresh", 1))
+      })
+
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+    #expect(
+      try world.catalog.children(sourceID: world.source.id, parentID: a.id).map(\.name)
+        == ["fresh"])
+  }
+
   @Test func rescanKeepsDataOfOtherSources() throws {
     let world = try World()
     defer { world.remove() }
@@ -465,6 +553,10 @@ private final class RecordingWriter: ScanWriter {
   func discardScan(_ scanID: Int64) throws {
     log.withLock { $0.discarded.append(scanID) }
     try inner.discardScan(scanID)
+  }
+
+  func markUnreadable(_ paths: [String], scanID: Int64) throws {
+    try inner.markUnreadable(paths, scanID: scanID)
   }
 
   func previousChildren(sourceID: Int64, folderPath: String) throws -> [Data: PreviousFile] {
