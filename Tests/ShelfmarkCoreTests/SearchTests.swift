@@ -130,6 +130,20 @@ struct SearchTests {
     #expect(rootHit.map(\.path) == ["a"])
   }
 
+  /// The browse screen gives one selected entry a path. The names keep their stored bytes.
+  @Test func givesThePathOfAChosenEntry() throws {
+    let (catalog, folder, source) = try catalogWithSource()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try scan(
+      catalog, source, [dir("\u{C9}"), file("\u{C9}/f.txt", 1), file("top", 2)])
+
+    let chosen = try #require(try catalog.search(SearchQuery(text: "f.txt"), limit: 10, offset: 0).first)
+    #expect(try catalog.path(of: chosen.entry) == "\u{C9}/f.txt")
+    let top = try #require(
+      try catalog.search(SearchQuery(text: "top"), limit: 10, offset: 0).first)
+    #expect(try catalog.path(of: top.entry) == "top")
+  }
+
   @Test func classifiesTypes() throws {
     let (catalog, folder, source) = try catalogWithSource()
     defer { try? FileManager.default.removeItem(at: folder) }

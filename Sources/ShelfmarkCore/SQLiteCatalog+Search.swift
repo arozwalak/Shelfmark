@@ -43,7 +43,8 @@ public struct SearchHit: Sendable, Identifiable {
   public let path: String
   public var id: Int64
 
-  init(entry: Entry, sourceName: String, path: String) {
+  /// The app makes this too, for a selection that a search did not produce.
+  public init(entry: Entry, sourceName: String, path: String) {
     self.entry = entry
     self.sourceName = sourceName
     self.path = path
@@ -146,6 +147,15 @@ extension SQLiteCatalog: CatalogSearch {
       }
     }
     return hits
+  }
+
+  /// Gives the path of one entry from its source root, for example `a/b/c.txt`.
+  ///
+  /// It reads the live scan. A removed entry still gives its stored path.
+  public func path(of entry: Entry) throws -> String {
+    try pool.read { db in
+      try Self.paths(db, of: [entry])[entry.id] ?? entry.name
+    }
   }
 
   /// Gives the path of every entry from its source root, for example `a/b/c.txt`.

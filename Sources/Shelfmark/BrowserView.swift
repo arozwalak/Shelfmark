@@ -20,7 +20,7 @@ struct BrowserView: View {
         }
         if source.lastScan != nil {
           // A new scan gives new entry IDs. Thus the view must read the tree again.
-          FolderOutline(model: model, sourceID: source.id)
+          FolderOutline(model: model, source: source)
             .id("\(source.id) \(source.lastScan?.timeIntervalSince1970 ?? 0)")
         } else {
           ContentUnavailableView {
@@ -135,16 +135,23 @@ private final class FolderTree {
 }
 
 private struct FolderOutline: View {
+  let model: AppModel
+  let source: Source
   @State private var tree: FolderTree
+  @State private var selection: Int64?
+  @State private var hit: SearchHit?
 
-  init(model: AppModel, sourceID: Int64) {
-    _tree = State(initialValue: FolderTree(model: model, sourceID: sourceID))
+  init(model: AppModel, source: Source) {
+    self.model = model
+    self.source = source
+    _tree = State(initialValue: FolderTree(model: model, sourceID: source.id))
   }
 
   var body: some View {
-    List {
+    List(selection: $selection) {
       ForEach(tree.outline?.rows ?? []) { row in
         EntryRow(row: row) { tree.toggle(row) }
+          .tag(row.id)
       }
     }
     .overlay {
@@ -157,6 +164,29 @@ private struct FolderOutline: View {
       }
     }
     .task { await tree.loadTop() }
+    .onChange(of: selection, initial: false) { _, selected in
+      read(selected)
+    }
+    .inspector(isPresented: Binding(
+      get: { hit != nil }, set: { if !$0 { hit = nil; selection = nil } }
+    )) {
+      InspectorView(model: model, hit: hit)
+        .inspectorColumnWidth(min: 240, ideal: 300)
+    }
+  }
+
+  /// Reads the details of the selected row. A nil selection closes the inspector.
+  private func read(_ selected: Int64?) {
+    guard let selected, let row = tree.outline?.rows.first(where: { $0.id == selected }) else {
+      hit = nil
+      return
+    }
+    let source = source
+    Task {
+      let newHit = await model.browseHit(of: source, row.entry)
+      // The user can select another row while this read runs.
+      if selection == selected { hit = newHit }
+    }
   }
 }
 

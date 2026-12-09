@@ -223,6 +223,18 @@ final class AppModel {
     }
   }
 
+  /// Makes the result that the inspector shows for a selection of the browse screen.
+  func browseHit(of source: Source, _ entry: Entry) async -> SearchHit? {
+    do {
+      let browser = browser
+      let path = try await background { try browser.path(of: entry) }
+      return SearchHit(entry: entry, sourceName: source.name, path: path)
+    } catch {
+      show(error, "Shelfmark cannot read the path")
+      return nil
+    }
+  }
+
   /// Starts one page of a search off the main thread. The caller cancels the task.
   ///
   /// The caller waits for the result with a cancellation handler that cancels this task.

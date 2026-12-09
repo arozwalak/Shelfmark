@@ -203,6 +203,8 @@ public protocol CatalogBrowser: Sendable {
   func children(sourceID: Int64, parentID: Int64?) throws -> [Entry]
   /// Gives the preview keys that the live scans use.
   func previewKeys() throws -> Set<String>
+  /// Gives the path of one entry from its source root, for example `a/b/c.txt`.
+  func path(of entry: Entry) throws -> String
 }
 
 /// Writes the catalog database to a file that a reader opens at another place.

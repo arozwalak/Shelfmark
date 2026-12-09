@@ -62,6 +62,13 @@ Open Settings and use Export Database… to write a snapshot of the database to 
 The snapshot holds the live data at the moment of the export. A reader needs only the
 database file and the preview folder, and it can read them while Shelfmark runs.
 
+## Rescans
+
+A rescan replaces the data of a source only when it finishes. A subfolder that the
+rescan cannot read keeps the rows of the last readable scan of that subtree: a
+permission lapse is not a deletion. The scan report still lists the unreadable paths.
+A folder that the rescan does not visit at all is a deletion, and its rows go away.
+
 ## Source files
 
 The app never writes to the files of a source. A source keeps its own folder, and the
