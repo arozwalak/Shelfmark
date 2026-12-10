@@ -387,6 +387,53 @@ final class AppModel {
     return url
   }
 
+  /// The items that Quick Look shows for the search results.
+  ///
+  /// `startID` is the selected hit. The list opens there; arrows page through the results.
+  func quickLookItems(of hits: [SearchHit], startID: Int64?)
+    -> (items: [(item: QuickLookItem, name: String)], start: Int)?
+  {
+    assemble(hits.map { hit in
+      (id: hit.id, sourceID: hit.entry.sourceID, path: hit.path,
+       previewKey: hit.entry.previewKey, name: hit.entry.name)
+    }, startID: startID)
+  }
+
+  /// The items that Quick Look shows for a browse selection and its siblings.
+  func quickLookItems(of source: Source, _ entries: [Entry], startID: Int64?) async
+    -> (items: [(item: QuickLookItem, name: String)], start: Int)?
+  {
+    let browser = browser
+    var rows: [(id: Int64, sourceID: Int64, path: String, previewKey: String?, name: String)] = []
+    for entry in entries {
+      // A read error gives the name alone. The panel then still shows a sibling.
+      let path = (try? await background { try browser.path(of: entry) }) ?? entry.name
+      rows.append(
+        (id: entry.id, sourceID: source.id, path: path,
+         previewKey: entry.previewKey, name: entry.name))
+    }
+    return assemble(rows, startID: startID)
+  }
+
+  /// Builds the Quick Look list. A row with nothing to show drops out of the list.
+  private func assemble(
+    _ rows: [(id: Int64, sourceID: Int64, path: String, previewKey: String?, name: String)],
+    startID: Int64?
+  ) -> (items: [(item: QuickLookItem, name: String)], start: Int)? {
+    var items: [(item: QuickLookItem, name: String)] = []
+    var start: Int?
+    for row in rows {
+      guard
+        let item = quickLookItem(
+          root: roots[row.sourceID], path: row.path, row.previewKey, previews)
+      else { continue }
+      if row.id == startID { start = items.count }
+      items.append((item, row.name))
+    }
+    guard let start else { return nil }
+    return (items, start)
+  }
+
   private func start(_ source: Source, confirmedRoot: URL?) {
     let id = source.id
     // The stream keeps only the newest value. A slow main thread cannot collect a queue.

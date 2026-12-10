@@ -5,13 +5,14 @@ import SwiftUI
 struct SearchView: View {
   let model: AppModel
   @Bindable var search: SearchModel
+  let quickLook: QuickLookPanel
 
   var body: some View {
     VStack(spacing: 0) {
       FilterBar(model: model, search: search)
       Divider()
       HStack(spacing: 0) {
-        ResultsArea(model: model, search: search)
+        ResultsArea(model: model, search: search, quickLook: quickLook)
         Divider()
         InspectorView(model: model, hit: search.selectedHit)
           .frame(minWidth: 240, maxWidth: 320)
@@ -328,6 +329,7 @@ private struct SourceMenu: View {
 private struct ResultsArea: View {
   let model: AppModel
   @Bindable var search: SearchModel
+  let quickLook: QuickLookPanel
 
   var body: some View {
     if search.didFail {
@@ -379,6 +381,15 @@ private struct ResultsArea: View {
         ConnectivityMark(isConnected: model.roots[hit.entry.sourceID] != nil)
       }
       .width(24)
+    }
+    // The spacebar opens Quick Look, like in Finder. The list of items is the whole
+    // result page, so the arrow keys page through the results.
+    .onKeyPress(.space) {
+      guard let hit = search.selectedHit,
+        let found = model.quickLookItems(of: search.hits, startID: hit.id)
+      else { return .ignored }
+      quickLook.open(found.items, start: found.start)
+      return .handled
     }
   }
 

@@ -93,6 +93,7 @@ private struct MainView: View {
   @Bindable var model: AppModel
   @State private var search = SearchModel()
   @State private var duplicates = DuplicatesModel()
+  @State private var quickLook = QuickLookPanel()
 
   private static var volumeEvents: some Publisher<Notification, Never> {
     let center = NSWorkspace.shared.notificationCenter
@@ -109,8 +110,8 @@ private struct MainView: View {
     } detail: {
       Group {
         switch model.screen {
-        case .browse: BrowserView(model: model)
-        case .search: SearchView(model: model, search: search)
+        case .browse: BrowserView(model: model, quickLook: quickLook)
+        case .search: SearchView(model: model, search: search, quickLook: quickLook)
         case .duplicates: DuplicatesView(model: model, duplicates: duplicates)
         }
       }

@@ -55,6 +55,20 @@ public struct OutlineRows: Sendable {
       descendants(of: index), with: visibleRows(items, depth: rows[index].depth + 1))
   }
 
+  /// Gives the visible items of the level of the selected row, in row order.
+  ///
+  /// Quick Look pages through these items. The content of the folders on that level
+  /// is not part of the level. An unknown row gives no items.
+  public func siblings(of id: Int64) -> [Entry] {
+    guard let index = index(of: id) else { return [] }
+    let depth = rows[index].depth
+    var start = index
+    while start > 0, rows[start - 1].depth >= depth { start -= 1 }
+    var end = index
+    while end < rows.count - 1, rows[end + 1].depth >= depth { end += 1 }
+    return rows[start...end].filter { $0.depth == depth }.map(\.entry)
+  }
+
   private func index(of id: Int64) -> Int? {
     rows.firstIndex { $0.entry.id == id }
   }

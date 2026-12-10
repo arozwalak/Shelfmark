@@ -63,6 +63,22 @@ struct OutlineRowsTests {
     #expect(lines(outline) == ["2"])
   }
 
+  /// Quick Look pages through the items of the level of the selected row.
+  @Test func givesTheSiblingsOfTheSelectedRow() {
+    // 1 open /   3 open /     5 /   4 / 2
+    var outline = nested()
+
+    // A file inside folder 3: its level holds only file 5.
+    #expect(outline.siblings(of: 5).map(\.id) == [5])
+    // Folder 3: its level holds folder 3 and file 4, not the content of 3.
+    #expect(outline.siblings(of: 3).map(\.id) == [3, 4])
+    // The top level holds folder 1 and file 2.
+    #expect(outline.siblings(of: 1).map(\.id) == [1, 2])
+    #expect(outline.siblings(of: 2).map(\.id) == [1, 2])
+    // An unknown row has no level.
+    #expect(outline.siblings(of: 9).isEmpty)
+  }
+
   /// Folder 1 and its folder 3 are open. File 2 is after folder 1.
   private func nested() -> OutlineRows {
     var outline = OutlineRows(top: [folder(1), file(2)])

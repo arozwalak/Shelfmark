@@ -5,6 +5,7 @@ import SwiftUI
 /// The folder tree of the selected source, with the state of its scan.
 struct BrowserView: View {
   let model: AppModel
+  let quickLook: QuickLookPanel
 
   var body: some View {
     if let source = model.selectedSource {
@@ -20,7 +21,7 @@ struct BrowserView: View {
         }
         if source.lastScan != nil {
           // A new scan gives new entry IDs. Thus the view must read the tree again.
-          FolderOutline(model: model, source: source)
+          FolderOutline(model: model, source: source, quickLook: quickLook)
             .id("\(source.id) \(source.lastScan?.timeIntervalSince1970 ?? 0)")
         } else {
           ContentUnavailableView {
@@ -137,13 +138,15 @@ private final class FolderTree {
 private struct FolderOutline: View {
   let model: AppModel
   let source: Source
+  let quickLook: QuickLookPanel
   @State private var tree: FolderTree
   @State private var selection: Int64?
   @State private var hit: SearchHit?
 
-  init(model: AppModel, source: Source) {
+  init(model: AppModel, source: Source, quickLook: QuickLookPanel) {
     self.model = model
     self.source = source
+    self.quickLook = quickLook
     _tree = State(initialValue: FolderTree(model: model, sourceID: source.id))
   }
 
@@ -167,11 +170,31 @@ private struct FolderOutline: View {
     .onChange(of: selection, initial: false) { _, selected in
       read(selected)
     }
+    // The spacebar opens Quick Look, like in Finder. The items are the siblings of
+    // the selected row on its level, so the arrow keys page like in Finder.
+    .onKeyPress(.space) {
+      openQuickLook()
+      return .handled
+    }
     .inspector(isPresented: Binding(
       get: { hit != nil }, set: { if !$0 { hit = nil; selection = nil } }
     )) {
       InspectorView(model: model, hit: hit)
         .inspectorColumnWidth(min: 240, ideal: 300)
+    }
+  }
+
+  /// Opens Quick Look for the selected row. A selection with nothing to show does nothing.
+  private func openQuickLook() {
+    guard let selected = selection,
+      let row = tree.outline?.rows.first(where: { $0.id == selected }),
+      let siblings = tree.outline?.siblings(of: row.id), !siblings.isEmpty
+    else { return }
+    let source = source
+    Task {
+      if let found = await model.quickLookItems(of: source, siblings, startID: row.id) {
+        quickLook.open(found.items, start: found.start)
+      }
     }
   }
 
