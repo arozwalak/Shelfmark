@@ -5,7 +5,9 @@ import GRDB
 public enum EntryKind: Sendable { case any, files, folders }
 
 /// The order of the search results.
-public enum SearchSort: Sendable { case none, name, sizeDescending }
+public enum SearchSort: Sendable {
+  case none, name, nameDescending, sizeAscending, sizeDescending
+}
 
 /// What a search looks for.
 public struct SearchQuery: Sendable {
@@ -104,9 +106,11 @@ extension SQLiteCatalog: CatalogSearch {
     let order: String
     switch query.sort {
     case .none: order = ""
-    // `nameKey` is not unique. The ID breaks equal names, so one page never repeats.
-    case .name: order = "ORDER BY entry.nameKey, entry.id "
-    case .sizeDescending: order = "ORDER BY entry.size DESC "
+    // `nameKey` and `size` are not unique. The ID breaks ties, so one page never repeats.
+    case .name: order = "ORDER BY entry.nameKey ASC, entry.id ASC "
+    case .nameDescending: order = "ORDER BY entry.nameKey DESC, entry.id DESC "
+    case .sizeAscending: order = "ORDER BY entry.size ASC, entry.id ASC "
+    case .sizeDescending: order = "ORDER BY entry.size DESC, entry.id DESC "
     }
     arguments.append(limit)
     arguments.append(offset)

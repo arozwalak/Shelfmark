@@ -176,6 +176,16 @@ private struct FolderOutline: View {
       openQuickLook()
       return .handled
     }
+    // Finder arrow keys. Right opens the selected folder. Left closes it, and on a
+    // closed folder it selects the parent.
+    .onKeyPress(.rightArrow) {
+      arrow(expand: true)
+      return .handled
+    }
+    .onKeyPress(.leftArrow) {
+      arrow(expand: false)
+      return .handled
+    }
     .inspector(isPresented: Binding(
       get: { hit != nil }, set: { if !$0 { hit = nil; selection = nil } }
     )) {
@@ -195,6 +205,22 @@ private struct FolderOutline: View {
       if let found = await model.quickLookItems(of: source, siblings, startID: row.id) {
         quickLook.open(found.items, start: found.start)
       }
+    }
+  }
+
+  /// Opens or closes the selected folder with the arrows of Finder.
+  private func arrow(expand: Bool) {
+    guard let selected = selection,
+      let row = tree.outline?.rows.first(where: { $0.id == selected })
+    else { return }
+    if expand {
+      if row.entry.isFolder, !row.isOpen { tree.toggle(row) }
+    } else if row.isOpen {
+      tree.toggle(row)
+    } else if let parent = row.entry.parentID,
+      tree.outline?.rows.contains(where: { $0.id == parent }) == true
+    {
+      selection = parent
     }
   }
 

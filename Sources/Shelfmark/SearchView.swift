@@ -43,8 +43,25 @@ final class SearchModel {
   var kind: EntryKind = .any
   /// The sources to search. An empty set searches all sources.
   var sourceIDs: Set<Int64> = []
-  /// A stable order. The catalog has no defined order for `SearchSort.none`.
+  /// A stable order. The catalog orders equal keys by entry ID, so one page never repeats.
   var sort: SearchSort = .name
+  /// The sort that the table headers show and change.
+  var sortOrder: [KeyPathComparator<SearchHit>] = [KeyPathComparator(\SearchHit.entry.name)]
+
+  /// Maps the sort that the user chose with a table header, then runs the search again.
+  /// The catalog sorts the whole match set: the loaded page alone would sort wrong.
+  func applySortOrder(_ order: [KeyPathComparator<SearchHit>], through model: AppModel) {
+    sortOrder = order
+    guard let first = order.first else { return }
+    switch first.keyPath {
+    case \SearchHit.entry.size:
+      sort = first.order == .reverse ? .sizeDescending : .sizeAscending
+    case \SearchHit.entry.name:
+      sort = first.order == .reverse ? .nameDescending : .name
+    default: break
+    }
+    request(through: model)
+  }
 
   private(set) var hits: [SearchHit] = []
   private(set) var isSearching = false
@@ -220,10 +237,6 @@ private struct FilterBar: View {
           Text("Folders").tag(EntryKind.folders)
         }
         .pickerStyle(.segmented)
-        Picker("Sort", selection: $search.sort) {
-          Text("Name").tag(SearchSort.name)
-          Text("Largest First").tag(SearchSort.sizeDescending)
-        }
       }
       HStack(spacing: 8) {
         TextField(
@@ -357,13 +370,18 @@ private struct ResultsArea: View {
   }
 
   private var table: some View {
-    Table(search.hits, selection: $search.selectedHitID) {
-      TableColumn("Name") { hit in
+    Table(
+      search.hits, selection: $search.selectedHitID,
+      sortOrder: Binding(
+        get: { search.sortOrder },
+        set: { search.applySortOrder($0, through: model) })
+    ) {
+      TableColumn("Name", value: \.entry.name) { hit in
         Label(hit.entry.name, systemImage: hit.entry.isFolder ? "folder" : "doc")
           .lineLimit(1).truncationMode(.middle)
       }
       .width(min: 150, ideal: 240)
-      TableColumn("Size") { hit in
+      TableColumn("Size", value: \.entry.size) { hit in
         Text(hit.entry.size, format: .byteCount(style: .file))
           .foregroundStyle(.secondary)
           .monospacedDigit()

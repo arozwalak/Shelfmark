@@ -87,6 +87,28 @@ struct SearchTests {
     }
   }
 
+  /// The table headers of the search screen sort in four directions.
+  @Test func sortsInFourDirectionsAndBreaksTiesStably() throws {
+    let (catalog, folder, source) = try catalogWithSource()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // Insertion order: 9, 1, 9. Equal sizes keep their name order.
+    try scan(
+      catalog, source, [file("zeta.txt", 9), file("alpha.txt", 1), file("beta.txt", 9)])
+
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .nameDescending), limit: 100, offset: 0))
+        == ["zeta.txt", "beta.txt", "alpha.txt"])
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .sizeAscending), limit: 100, offset: 0))
+        == ["alpha.txt", "beta.txt", "zeta.txt"])
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .sizeDescending), limit: 100, offset: 0))
+        == ["zeta.txt", "beta.txt", "alpha.txt"])
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .name), limit: 100, offset: 0))
+        == ["alpha.txt", "beta.txt", "zeta.txt"])
+  }
+
   @Test func findsDecomposedPolishNames() throws {
     let (catalog, folder, source) = try catalogWithSource()
     defer { try? FileManager.default.removeItem(at: folder) }
