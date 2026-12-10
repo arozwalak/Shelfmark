@@ -58,6 +58,8 @@ final class SearchModel {
       sort = first.order == .reverse ? .sizeDescending : .sizeAscending
     case \SearchHit.entry.name:
       sort = first.order == .reverse ? .nameDescending : .name
+    case \SearchHit.sourceName:
+      sort = first.order == .reverse ? .sourceDescending : .sourceAscending
     default: break
     }
     request(through: model)
@@ -386,7 +388,7 @@ private struct ResultsArea: View {
           .foregroundStyle(.secondary)
           .monospacedDigit()
       }
-      TableColumn("Source") { hit in
+      TableColumn("Source", value: \.sourceName) { hit in
         Text(hit.sourceName).foregroundStyle(.secondary).lineLimit(1)
       }
       TableColumn("Path") { hit in

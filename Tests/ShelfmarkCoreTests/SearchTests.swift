@@ -109,6 +109,27 @@ struct SearchTests {
         == ["alpha.txt", "beta.txt", "zeta.txt"])
   }
 
+  /// The Source column of the search table sorts by the name of the source.
+  @Test func sortsBySourceNameStably() throws {
+    let folder = try makeTree([:])
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let catalog = try SQLiteCatalog(databaseURL: folder.appending(path: "catalog.sqlite"))
+    for name in ["Beta", "Alpha"] {
+      let source = try catalog.addSource(
+        SourceDraft(
+          kind: .disk, name: name, identity: .volume(uuid: "U-\(name)", subpath: ""),
+          capacity: 1000, freeSpace: 400, excludes: [], previewsEnabled: true))
+      try scan(catalog, source, [file("\(name)-z.txt", 1), file("\(name)-a.txt", 2)])
+    }
+
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .sourceAscending), limit: 100, offset: 0))
+        == ["Alpha-a.txt", "Alpha-z.txt", "Beta-a.txt", "Beta-z.txt"])
+    #expect(
+      try names(catalog.search(SearchQuery(sort: .sourceDescending), limit: 100, offset: 0))
+        == ["Beta-z.txt", "Beta-a.txt", "Alpha-z.txt", "Alpha-a.txt"])
+  }
+
   @Test func findsDecomposedPolishNames() throws {
     let (catalog, folder, source) = try catalogWithSource()
     defer { try? FileManager.default.removeItem(at: folder) }

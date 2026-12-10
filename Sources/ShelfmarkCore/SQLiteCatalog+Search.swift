@@ -7,6 +7,7 @@ public enum EntryKind: Sendable { case any, files, folders }
 /// The order of the search results.
 public enum SearchSort: Sendable {
   case none, name, nameDescending, sizeAscending, sizeDescending
+  case sourceAscending, sourceDescending
 }
 
 /// What a search looks for.
@@ -111,6 +112,11 @@ extension SQLiteCatalog: CatalogSearch {
     case .nameDescending: order = "ORDER BY entry.nameKey DESC, entry.id DESC "
     case .sizeAscending: order = "ORDER BY entry.size ASC, entry.id ASC "
     case .sizeDescending: order = "ORDER BY entry.size DESC, entry.id DESC "
+    // Two sources can share a name. The order inside one source stays by name.
+    case .sourceAscending:
+      order = "ORDER BY lower(source.name) ASC, entry.nameKey ASC, entry.id ASC "
+    case .sourceDescending:
+      order = "ORDER BY lower(source.name) DESC, entry.nameKey DESC, entry.id DESC "
     }
     arguments.append(limit)
     arguments.append(offset)
