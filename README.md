@@ -73,3 +73,7 @@ A folder that the rescan does not visit at all is a deletion, and its rows go aw
 
 The app never writes to the files of a source. A source keeps its own folder, and the
 catalog only reads from it.
+
+## License
+
+MIT. See LICENSE.
