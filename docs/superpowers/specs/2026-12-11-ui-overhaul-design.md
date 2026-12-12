@@ -4,6 +4,14 @@ Date: 2026-12-11. Status: direction approved by Artur in the visual session; thi
 
 Items marked **(call)** were decided by the author, not by Artur. Correct any of them.
 
+## Rulings from the builder check (2026-12-11)
+
+- **Browse inspector is permanent** (Artur, 2026-12-12): the right panel is always visible; with nothing selected it shows the "No Selection" placeholder. Selection-only opening is dropped; ✕ closes no more. The resizable inspector width persists on Browse and Search.
+- **(call)** The sidebar "Excludes…" chip opens the exclude editor for the selected source (sheet reuse of the current editor).
+- **(call)** The gradient "Scan Disk" button is the existing per-source scan of the selected source; the weak-volume confirmation flow is untouched; Add Source stays in the toolbar.
+- **(call)** Duplicates stays as it is: the screen switcher gets restyled; the sidebar holds sources only.
+- **(call)** The pill detail line shows capacity when known + last-scan time; the item count appears only if a COUNT query stays cheap (builder measures at the plan stage).
+
 ## Intent
 
 Shelfmark works but plain, and Artur wants it pleasant, with MacPaw apps (CleanMyMac et al.) as the compass — dark, rounded, friendly — **without copying their design 1:1**. The chosen direction is **Blueprint Dark**: it matches the icon and banner shelfmark-icon.jpeg/shelfmark-banner.jpeg (dark navy, blueprint grid, cyan glow), extended with light mode, roomier panels, and themed scrollbars. The polished look also feeds the App Store screenshots that publishing needs. Publishing questions (sandbox, Developer Program) stay parked until this lands.
@@ -59,7 +67,7 @@ Shelfmark works but plain, and Artur wants it pleasant, with MacPaw apps (CleanM
 
 ## Per-screen changes
 
-- **Browse:** token theming, sidebar pills/badges/footer chips, gradient button, custom scrollbar on the tree, resize + persistence.
+- **Browse:** token theming, sidebar pills/badges/footer chips, gradient button, custom scrollbar on the tree, resize + persistence, **permanent inspector**.
 - **Search:** filter bar restyle (pills for pickers, size fields), table row theming (stock header), custom scrollbar if the Table exposes it; else stock; inspector restyle.
 - **Duplicates:** group cards in the panel language, status badges Likely/Confirmed restyled.
 - **Settings:** Theme picker (Dark/Light), everything tokenized.
