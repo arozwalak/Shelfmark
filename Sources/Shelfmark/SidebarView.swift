@@ -11,23 +11,42 @@ enum SidebarItem: Hashable {
 /// The list of sources, with the actions for them.
 struct SidebarView: View {
   @Bindable var model: AppModel
+  @Environment(\.theme) private var theme
   @State private var isAdding = false
   @State private var sourceToRemove: Source?
+  @State private var showsExcludes = false
+  /// The cached size of all preview files. The sidebar loads it once per view.
+  @State private var previewTotal: Int64?
 
   var body: some View {
-    List(selection: selection) {
-      Section("Sources") {
-        ForEach(model.sources) { source in
-          SourceRow(model: model, source: source)
-            .tag(SidebarItem.source(source.id))
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: Theme.spacingM) {
+          wordmark
+          Text("Sources")
+            .font(.caption)
+            .foregroundStyle(theme.color(theme.palette.textSecondary))
+          ForEach(model.sources) { source in
+            SourcePill(
+              model: model, source: source, isSelected: isSelected(source)
+            ) {
+              selection.wrappedValue = .source(source.id)
+            }
             .contextMenu { actions(for: source) }
+          }
+          SourcePill(
+            model: model, source: nil,
+            isSelected: model.screen == .duplicates
+          ) {
+            selection.wrappedValue = .duplicates
+          }
         }
+        .padding(Theme.spacingL)
       }
-      Section {
-        Label("Duplicates", systemImage: "square.on.square")
-          .tag(SidebarItem.duplicates)
-      }
+      footerChips
+      scanDiskButton
     }
+    .background(BlueprintBackground())
     .toolbar {
       Button("Add Source", systemImage: "plus") { isAdding = true }
       SettingsLink {
@@ -53,6 +72,17 @@ struct SidebarView: View {
     } message: { _ in
       Text("This removes catalog data only. Shelfmark does not change the files of the source.")
     }
+    .sheet(isPresented: $showsExcludes) {
+      ExcludeEditorView(model: model)
+    }
+    .task { previewTotal = await model.totalPreviewBytes() }
+  }
+
+  /// The wordmark in the accent gradient. The gradient text is for the wordmark only.
+  private var wordmark: some View {
+    Text("Shelfmark")
+      .font(.system(size: 17, weight: .bold))
+      .foregroundStyle(theme.accent)
   }
 
   /// Joins the sidebar selection with the selected source and the duplicates screen.
@@ -75,6 +105,53 @@ struct SidebarView: View {
       })
   }
 
+  /// Says whether the pill of one source is the selected pill.
+  private func isSelected(_ source: Source) -> Bool {
+    model.screen != .duplicates && model.selectedID == source.id
+  }
+
+  /// The two action chips under the source list.
+  private var footerChips: some View {
+    HStack(spacing: Theme.spacingM) {
+      Chip {
+        Text("Previews: \(previewTotal.map { $0.formatted(.byteCount(style: .file)) } ?? "…")")
+      }
+      Button {
+        showsExcludes = true
+      } label: {
+        Chip {
+          Text("Excludes…")
+        }
+      }
+      .buttonStyle(.plain)
+      .disabled(model.selectedSource == nil)
+      .opacity(model.selectedSource == nil ? 0.45 : 1)
+    }
+    .padding(.horizontal, Theme.spacingL)
+    .padding(.bottom, Theme.spacingS)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// The gradient scan button at the sidebar bottom. It scans the selected source.
+  @ViewBuilder
+  private var scanDiskButton: some View {
+    if let source = model.selectedSource {
+      let gated = model.roots[source.id] == nil || !model.canScan(source.id)
+      Button {
+        model.scan(source)
+      } label: {
+        Label("Scan Disk", systemImage: "arrow.clockwise")
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, Theme.spacingM)
+          .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(theme.accent))
+          .foregroundStyle(theme.color(theme.palette.textOnAccent))
+      }
+      .buttonStyle(.plain)
+      .disabled(gated)
+      .opacity(gated ? 0.45 : 1)
+    }
+  }
+
   @ViewBuilder
   private func actions(for source: Source) -> some View {
     if model.isScanning(source.id) {
@@ -88,52 +165,177 @@ struct SidebarView: View {
   }
 }
 
-/// One source with its connected or offline mark.
-private struct SourceRow: View {
-  let model: AppModel
-  let source: Source
-
-  private var isConnected: Bool { model.roots[source.id] != nil }
+/// One footer chip: a small panel pill with a caption label.
+private struct Chip<Label: View>: View {
+  @ViewBuilder let label: Label
+  @Environment(\.theme) private var theme
 
   var body: some View {
-    HStack {
-      Label {
-        VStack(alignment: .leading) {
-          Text(source.name).lineLimit(1)
-          Text(status).font(.caption).foregroundStyle(.secondary)
-        }
-      } icon: {
+    label
+      .font(.system(size: 11))
+      .foregroundStyle(theme.color(theme.palette.textSecondary))
+      .padding(.horizontal, Theme.spacingM)
+      .padding(.vertical, Theme.spacingS + 2)
+      .background(
+        RoundedRectangle(cornerRadius: Theme.radiusRow)
+          .fill(theme.panel.opacity(0.5)))
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.radiusRow)
+          .strokeBorder(theme.panelBorder.opacity(0.6)))
+  }
+}
+
+/// One selectable pill: the source rows and the Duplicates entry.
+///
+/// `source` is nil for the Duplicates entry. `select` runs at every tap. The
+/// pill shows the disk glyph, the name, the status, and the connection badge.
+private struct SourcePill: View {
+  let model: AppModel
+  let source: Source?
+  let isSelected: Bool
+  let select: () -> Void
+
+  @Environment(\.theme) private var theme
+  @State private var isHovering = false
+
+  var body: some View {
+    Button(action: select) {
+      HStack(spacing: Theme.spacingM) {
         Image(systemName: icon)
+          .foregroundStyle(theme.color(theme.palette.textSecondary))
+        if let source {
+          VStack(alignment: .leading) {
+            Text(source.name).lineLimit(1).font(.system(size: 13.5))
+            Text(status(of: source)).font(.caption).foregroundStyle(
+              theme.color(theme.palette.textSecondary))
+          }
+          Spacer()
+          if model.isScanning(source.id) || model.removing.contains(source.id) {
+            ProgressView().controlSize(.small)
+          }
+          badge(of: source)
+        } else {
+          Text("Duplicates").font(.system(size: 13.5))
+          Spacer()
+        }
       }
-      Spacer()
-      if model.isScanning(source.id) || model.removing.contains(source.id) {
-        ProgressView().controlSize(.small)
-      }
-      Image(systemName: isConnected ? "circle.fill" : "circle")
-        .imageScale(.small)
-        .foregroundStyle(isConnected ? Color.green : Color.secondary)
-        .help(isConnected ? "Connected" : "Offline")
-        .accessibilityLabel(isConnected ? "Connected" : "Offline")
+      .padding(.horizontal, 11)
+      .padding(.vertical, 9)
+      .background(pillBackground)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .onHover { hovering in isHovering = hovering }
+  }
+
+  /// The pill fill. The selected pill gets the selection wash and the border.
+  @ViewBuilder
+  private var pillBackground: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.radiusRow)
+    if isSelected {
+      shape.fill(theme.selection)
+      shape.strokeBorder(theme.panelBorder)
+    } else {
+      // The unselected pill dims when idle and brightens a little on hover.
+      shape.fill(theme.panel.opacity(isHovering ? 0.55 : 0.35))
+      shape.strokeBorder(theme.panelBorder.opacity(0.4))
+    }
+  }
+
+  /// The rounded Online or Offline mark with the thumb tint.
+  private func badge(of source: Source) -> some View {
+    let connected = model.roots[source.id] != nil
+    return Text(connected ? "Online" : "Offline")
+      .font(.system(size: 9, weight: .semibold))
+      .padding(.horizontal, 5)
+      .padding(.vertical, 2)
+      .background(Capsule().fill(theme.thumb.opacity(0.30)))
+      .foregroundStyle(theme.color(theme.palette.text))
+      .help(connected ? "Connected" : "Offline")
+      .accessibilityLabel(connected ? "Connected" : "Offline")
   }
 
   private var icon: String {
+    guard let source else { return "square.on.square" }
     switch source.kind {
-    case .disk: "externaldrive"
-    case .networkShare: "network"
-    case .folder: "folder"
+    case .disk: return "externaldrive"
+    case .networkShare: return "network"
+    case .folder: return "folder"
     }
   }
 
-  private var status: String {
+  /// The status line. It keeps the scan progress and the remove state.
+  private func status(of source: Source) -> String {
     if model.removing.contains(source.id) { return "Removing…" }
     if model.isScanning(source.id) {
       guard let progress = model.progress[source.id] else { return "Scanning…" }
       return "Scanning: \(progress.files.formatted()) files"
     }
+    let connected = model.roots[source.id] != nil
     let scanned =
       source.lastScan.map { "Scanned \($0.formatted(date: .abbreviated, time: .shortened))" }
       ?? "Not scanned"
-    return isConnected ? scanned : "Offline · \(scanned)"
+    return connected ? scanned : "Offline · \(scanned)"
+  }
+}
+
+/// The exclude editor for the selected source. It saves through `model.update`.
+private struct ExcludeEditorView: View {
+  let model: AppModel
+  @Environment(\.theme) private var theme
+  @Environment(\.dismiss) private var dismiss
+  /// The text of the exclude editor. One exclude is one line.
+  @State private var excludesText = ""
+
+  private var source: Source? { model.selectedSource }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Theme.spacingM) {
+      Text("Excluded Folders")
+        .font(.headline)
+        .foregroundStyle(theme.color(theme.palette.text))
+      TextEditor(text: $excludesText)
+        .font(.body.monospaced())
+        .scrollContentBackground(.hidden)
+        .frame(minHeight: 120)
+      Text(
+        "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. The next scan uses the list."
+      ).font(.caption).foregroundStyle(theme.color(theme.palette.textSecondary))
+      HStack {
+        Button("Save Excludes") { save() }
+          .disabled(!excludesChanged)
+        Spacer()
+        Button("Done") { dismiss() }
+      }
+    }
+    .padding(Theme.spacingXXL)
+    .frame(width: 380)
+    .background(theme.canvas)
+    .onAppear { loadExcludes() }
+  }
+
+  /// The saved excludes. The editor shows these lines when the sheet opens.
+  private func loadExcludes() {
+    excludesText = source?.excludes.joined(separator: "\n") ?? ""
+  }
+
+  private var excludesChanged: Bool {
+    guard let source else { return false }
+    return parsedExcludes != source.excludes
+  }
+
+  /// The excludes of the editor text. A line is one exclude. Empty lines go away.
+  private var parsedExcludes: [String] {
+    excludesText.split(separator: "\n").map {
+      String($0).trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+  }
+
+  private func save() {
+    guard let source else { return }
+    var copy = source
+    copy.excludes = parsedExcludes
+    excludesText = copy.excludes.joined(separator: "\n")
+    model.update(copy)
   }
 }

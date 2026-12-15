@@ -96,6 +96,11 @@ private struct MainView: View {
   @State private var duplicates = DuplicatesModel()
   @State private var quickLook = QuickLookPanel()
 
+  /// The theme of this view. The view sets it for its children and styles itself.
+  private var theme: Theme {
+    Theme(palette: themeKind == .dark ? Palettes.dark : Palettes.light)
+  }
+
   private static var volumeEvents: some Publisher<Notification, Never> {
     let center = NSWorkspace.shared.notificationCenter
     return center.publisher(for: NSWorkspace.didMountNotification)
@@ -137,6 +142,11 @@ private struct MainView: View {
         Text("Duplicates").tag(Screen.duplicates)
       }
       .pickerStyle(.segmented)
+      .background(
+        theme.panel.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.radiusRow))
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.radiusRow)
+          .strokeBorder(theme.panelBorder.opacity(0.5)))
     }
     .alert(
       "Shelfmark",
@@ -168,7 +178,7 @@ private struct MainView: View {
       refresh()
     }
     // The theme choice changes live. Every view reads the theme from the environment.
-    .environment(\.theme, Theme(palette: themeKind == .dark ? Palettes.dark : Palettes.light))
+    .environment(\.theme, theme)
   }
 
   private func refresh() {
