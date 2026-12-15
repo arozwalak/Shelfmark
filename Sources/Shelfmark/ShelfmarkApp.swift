@@ -91,6 +91,7 @@ private struct StartView: View {
 
 private struct MainView: View {
   @Bindable var model: AppModel
+  @AppStorage(ThemeKind.storageKey) private var themeKind: ThemeKind = .dark
   @State private var search = SearchModel()
   @State private var duplicates = DuplicatesModel()
   @State private var quickLook = QuickLookPanel()
@@ -166,6 +167,8 @@ private struct MainView: View {
     ) { _ in
       refresh()
     }
+    // The theme choice changes live. Every view reads the theme from the environment.
+    .environment(\.theme, Theme(palette: themeKind == .dark ? Palettes.dark : Palettes.light))
   }
 
   private func refresh() {

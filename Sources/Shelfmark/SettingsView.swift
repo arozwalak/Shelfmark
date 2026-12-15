@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// The app settings: the previews of the sources, the space they use, and the catalog.
 struct SettingsView: View {
   let model: AppModel
+  @AppStorage(ThemeKind.storageKey) private var themeKind: ThemeKind = .dark
   @State private var selectedSourceID: Int64?
   /// The text of the exclude editor. One exclude is one line.
   @State private var excludesText = ""
@@ -16,6 +17,11 @@ struct SettingsView: View {
 
   var body: some View {
     Form {
+      Picker("Theme", selection: $themeKind) {
+        Text("Dark").tag(ThemeKind.dark)
+        Text("Light").tag(ThemeKind.light)
+      }
+      .pickerStyle(.segmented)
       LabeledContent("Preview Files") {
         Text(
           totalBytes.map { $0.formatted(.byteCount(style: .file)) } ?? "…"
