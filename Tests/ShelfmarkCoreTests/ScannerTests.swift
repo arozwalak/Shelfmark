@@ -70,7 +70,8 @@ struct ScannerTests {
 
     var hidden = world.source
     hidden.skipHidden = true
-    // The app saves the switch and rescans with the saved source value.
+    // The scan takes the flag from the caller, not from the saved row. Persistence is
+    // covered by the round-trip test in SQLiteCatalogTests.
     try world.catalog.update(hidden)
 
     let report = try world.scan(

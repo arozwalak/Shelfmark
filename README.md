@@ -69,6 +69,10 @@ rescan cannot read keeps the rows of the last readable scan of that subtree: a
 permission lapse is not a deletion. The scan report still lists the unreadable paths.
 A folder that the rescan does not visit at all is a deletion, and its rows go away.
 
+The exclude editor takes one rule per line, and a rule with `*` or `?` is a wildcard.
+The Skip Hidden Items toggle in Settings or the excludes sheet drops leading-dot
+items with their subtrees.
+
 ## Source files
 
 The app never writes to the files of a source. A source keeps its own folder, and the

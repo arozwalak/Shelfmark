@@ -45,6 +45,7 @@ struct SettingsView: View {
         }
         if let source = selectedSource {
           previewsToggle(source)
+          hiddenToggle(source)
           excludesEditor(source)
         }
       }
@@ -131,6 +132,19 @@ struct SettingsView: View {
         }))
   }
 
+  /// The toggle of the hidden-file skip of one source. A copy goes through one update.
+  private func hiddenToggle(_ source: Source) -> some View {
+    Toggle(
+      "Skip Hidden Items",
+      isOn: Binding(
+        get: { source.skipHidden },
+        set: { hidden in
+          var copy = source
+          copy.skipHidden = hidden
+          model.update(copy)
+        }))
+  }
+
   private func excludesEditor(_ source: Source) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       Text("Excluded Folders").foregroundStyle(theme.textSecondary)
@@ -144,7 +158,7 @@ struct SettingsView: View {
         Spacer()
       }
       Text(
-        "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. The next scan uses the list."
+        "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. A line with `*` or `?` is a wildcard: `.*` skips hidden items, `*.tmp` skips those extensions, and a leading `/` anchors the pattern at the source root. The next scan uses the list."
       ).font(.caption).foregroundStyle(theme.textSecondary)
     }
   }
