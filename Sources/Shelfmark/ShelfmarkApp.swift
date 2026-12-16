@@ -38,6 +38,7 @@ private struct StartView: View {
         ContentUnavailableView(
           "Shelfmark Cannot Open the Catalog", systemImage: "exclamationmark.triangle",
           description: Text(failure))
+          .background(BlueprintBackground())
       } else {
         ProgressView("Opening the catalog…")
       }

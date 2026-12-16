@@ -31,6 +31,7 @@ struct SettingsView: View {
         ContentUnavailableView(
           "No Sources", systemImage: "externaldrive.badge.plus",
           description: Text("Add a source in the main window."))
+          .background(BlueprintBackground())
       } else {
         Picker("Source", selection: $selectedSourceID) {
           ForEach(model.sources) { source in

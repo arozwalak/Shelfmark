@@ -13,6 +13,8 @@ struct DuplicatesView: View {
       Divider()
       GroupsArea(model: model, duplicates: duplicates)
     }
+    // One backdrop spans the whole screen. A second layer would draw the grid twice.
+    .background(BlueprintBackground())
     .navigationTitle("Duplicates")
     .task { duplicates.request(through: model) }
   }
@@ -23,30 +25,55 @@ private struct ControlBar: View {
   let model: AppModel
   @Bindable var duplicates: DuplicatesModel
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
-    HStack(spacing: 8) {
-      LabeledContent {
-        HStack(spacing: 4) {
-          TextField("Any", text: $duplicates.minimumSizeText).frame(maxWidth: 64)
-          Picker("Unit", selection: $duplicates.minimumUnit) {
-            ForEach(SizeUnit.allCases) { unit in
-              Text(unit.rawValue).tag(unit)
-            }
+    HStack(spacing: Theme.spacingM) {
+      ControlPill {
+        Text("Minimum size").foregroundStyle(theme.color(theme.palette.textSecondary))
+        TextField(
+          "Minimum size", text: $duplicates.minimumSizeText, prompt: Text("Any")
+        )
+        .frame(maxWidth: 64)
+        Picker("Unit", selection: $duplicates.minimumUnit) {
+          ForEach(SizeUnit.allCases) { unit in
+            Text(unit.rawValue).tag(unit)
           }
-          .labelsHidden()
-          .fixedSize()
         }
-      } label: {
-        Text("Minimum size").foregroundStyle(.secondary)
+        .labelsHidden()
+        .fixedSize()
       }
       Spacer()
       Text("APFS clones can appear here although they use little extra space.")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(theme.color(theme.palette.textSecondary))
     }
-    .textFieldStyle(.roundedBorder)
-    .padding(8)
+    .textFieldStyle(.plain)
+    .padding(Theme.spacingM)
     .onChange(of: duplicates.filter) { duplicates.request(through: model) }
+  }
+}
+
+/// One pill container of the control bar. The shape mirrors the FilterPill of the search screen.
+///
+/// The tint is translucent, so the blueprint grid shows through the pill.
+private struct ControlPill<Content: View>: View {
+  @ViewBuilder var content: Content
+
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    HStack(spacing: Theme.spacingS) {
+      content
+    }
+    .padding(.horizontal, 11)
+    .padding(.vertical, 6)
+    .background(
+      RoundedRectangle(cornerRadius: Theme.radiusRow)
+        .fill(theme.panel.opacity(0.35)))
+    .overlay(
+      RoundedRectangle(cornerRadius: Theme.radiusRow)
+        .strokeBorder(theme.panelBorder.opacity(0.5)))
   }
 }
 
@@ -69,32 +96,52 @@ private struct GroupsArea: View {
     } else {
       List {
         ForEach(duplicates.groups) { group in
-          GroupSection(model: model, duplicates: duplicates, group: group)
+          GroupCard(model: model, duplicates: duplicates, group: group)
+            .listRowInsets(EdgeInsets(top: 4, leading: 11, bottom: 4, trailing: 11))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
         if duplicates.hasMore {
           Button("Load More") { duplicates.loadMore(through: model) }
+            .listRowInsets(EdgeInsets(top: 6, leading: 11, bottom: 6, trailing: 11))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
       }
+      .scrollContentBackground(.hidden)
       .scrollIndicators(.hidden)
       .blueprintScrollbar()
     }
   }
 }
 
-/// One group: its header with the Verify action, then one row per copy.
-private struct GroupSection: View {
+/// One group card: its header with the Verify action, then one row per copy.
+private struct GroupCard: View {
   let model: AppModel
   @Bindable var duplicates: DuplicatesModel
   let group: DuplicateGroup
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
-    Section {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupHeader(model: model, duplicates: duplicates, group: group)
       ForEach(group.copies) { copy in
         CopyRow(model: model, copy: copy)
+          .padding(.horizontal, Theme.spacingM)
+          .padding(.vertical, Theme.spacingS)
       }
-    } header: {
-      GroupHeader(model: model, duplicates: duplicates, group: group)
     }
+    .background(groupCardShape)
+  }
+
+  /// The card fill and its 1 point border. The tint is translucent, so the grid shows through.
+  private var groupCardShape: some View {
+    RoundedRectangle(cornerRadius: Theme.radiusPanel)
+      .fill(theme.panel.opacity(0.35))
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.radiusPanel)
+          .strokeBorder(theme.panelBorder))
   }
 }
 
@@ -104,20 +151,25 @@ private struct GroupHeader: View {
   @Bindable var duplicates: DuplicatesModel
   let group: DuplicateGroup
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     HStack {
       VStack(alignment: .leading) {
-        HStack(spacing: 6) {
-          mark
+        HStack(spacing: Theme.spacingS) {
+          statusBadge
           Text("\(group.copies.count) copies")
           Text("· \(group.wastedBytes, format: .byteCount(style: .file)) wasted")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(theme.color(theme.palette.textSecondary))
             .monospacedDigit()
         }
         Text("Each copy is \(group.size, format: .byteCount(style: .file))")
           .font(.caption)
-          .foregroundStyle(.secondary)
-        if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+          .foregroundStyle(theme.color(theme.palette.textSecondary))
+        if let note {
+          Text(note).font(.caption)
+            .foregroundStyle(theme.color(theme.palette.textSecondary))
+        }
       }
       Spacer()
       if duplicates.isVerifying(group) {
@@ -131,15 +183,28 @@ private struct GroupHeader: View {
               : "A copy is offline or has no stored data.")
       }
     }
-    .padding(.vertical, 2)
+    .padding(.horizontal, Theme.spacingM)
+    .padding(.top, Theme.spacingS)
+    .padding(.bottom, Theme.spacingS)
   }
 
-  /// The state text of the group. A result with a set shows `Confirmed`.
-  private var mark: some View {
+  /// The state badge of the group. A result with a set shows `Confirmed`.
+  ///
+  /// The capsule shape is the badge of the sidebar source pills. The Confirmed
+  /// fill uses the thumb tint; the Likely fill uses the panel tint with a hairline.
+  private var statusBadge: some View {
     let confirmed = duplicates.results[group.id]?.confirmed.isEmpty == false
-    return Text(duplicates.results[group.id] != nil && confirmed ? "Confirmed" : "Likely")
-      .font(.caption.weight(.semibold))
-      .foregroundStyle(confirmed ? Color.green : Color.secondary)
+    let shape = Capsule()
+    return Text(confirmed ? "Confirmed" : "Likely")
+      .font(.system(size: 9, weight: .semibold))
+      .padding(.horizontal, 5)
+      .padding(.vertical, 2)
+      .background(
+        shape.fill(confirmed ? theme.thumb.opacity(0.30) : theme.panel.opacity(0.55)))
+      .overlay(
+        shape.strokeBorder(theme.panelBorder.opacity(confirmed ? 0 : 0.6)))
+      .foregroundStyle(
+        confirmed ? theme.color(theme.palette.text) : theme.color(theme.palette.textSecondary))
       .accessibilityLabel(confirmed ? "Confirmed" : "Likely")
   }
 
