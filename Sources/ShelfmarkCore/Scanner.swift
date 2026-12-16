@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Adds data to a file entry during a scan.
 public protocol EntryEnricher: Sendable {
@@ -19,6 +20,20 @@ public struct ScanReport: Sendable {
   public var bytes: Int64
   /// The relative paths of the items that the scan cannot read.
   public var unreadable: [String]
+}
+
+/// The switch for hidden files in a scan.
+///
+/// This is a placeholder. Task 3 stores the switch on `Source` and removes this extension.
+extension Source {
+  /// The default is `false`. The setter writes a temporary value, because an extension
+  /// cannot add a stored field. The value is global, not a part of one `Source`.
+  var skipHidden: Bool {
+    get { Self.scanSkipHidden.withLock { $0 } ?? false }
+    nonmutating set { Self.scanSkipHidden.withLock { $0 = newValue } }
+  }
+
+  static let scanSkipHidden = Mutex<Bool?>(nil)
 }
 
 /// Reads one source and writes its entries to the catalog.
@@ -70,8 +85,7 @@ public struct SourceScanner: Sendable {
     var unreadable: [String] = []
     var batch: [NewEntry] = []
     var previous = PreviousFiles(writer: writer, sourceID: source.id)
-    // Task 3 wires the source's hidden switch into this argument.
-    try walker.walk(root: root, excludes: source.excludes, skipHidden: false) { event in
+    try walker.walk(root: root, excludes: source.excludes, skipHidden: source.skipHidden) { event in
       try Task.checkCancellation()
       switch event {
       case .unreadable(let path):

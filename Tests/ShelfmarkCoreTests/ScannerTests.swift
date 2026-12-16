@@ -35,6 +35,26 @@ struct ScannerTests {
     #expect(a.size == 3)
   }
 
+  /// The scan passes the source switch for hidden files to the walker. The placeholder
+  /// from Task 2 keeps the switch; Task 3 stores it on `Source`.
+  @Test func scannerPassesSkipHiddenToTheWalker() throws {
+    let world = try World(excludes: [])
+    defer { world.remove() }
+    let captured = Mutex<Bool?>(nil)
+    let walker = FakeWalker { _, _, skipHidden, _ in
+      captured.withLock { $0 = skipHidden }
+    }
+
+    defer { Source.scanSkipHidden.withLock { $0 = nil } }
+    Source.scanSkipHidden.withLock { $0 = true }
+    try world.scan(walker)
+    #expect(captured.withLock { $0 } == true)
+
+    Source.scanSkipHidden.withLock { $0 = nil }
+    try world.scan(walker)
+    #expect(captured.withLock { $0 } == false)
+  }
+
   @Test func writesInBatchesOf1000() throws {
     let world = try World()
     defer { world.remove() }
