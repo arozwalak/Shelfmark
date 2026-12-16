@@ -11,6 +11,9 @@ struct InspectorView: View {
   /// The smallest height of the preview tile. The design asks for 150 pt or more.
   private static let previewTileHeight = 150.0
 
+  /// The visible height of the panel. The measured value is the read source.
+  @State private var viewportHeight = 0.0
+
   @Environment(\.theme) private var theme
 
   var body: some View {
@@ -20,12 +23,21 @@ struct InspectorView: View {
           preview(hit.entry)
           header(hit)
           fields(hit)
-          // The spacer pins the Reveal button to the bottom of the panel.
+          // The spacer flexes when the content is shorter than the visible
+          // panel. The panel scrolls when the content is taller.
           Spacer(minLength: Theme.spacingL)
           revealButton(hit)
         }
         .padding(Theme.spacingL)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: viewportHeight, alignment: .topLeading)
+      }
+      // A ScrollView proposes no height to its content. The measured panel
+      // height becomes the smallest content height. This lets the spacer
+      // reach the bottom, so the Reveal button stays pinned there.
+      .onGeometryChange(for: Double.self) { proxy in
+        proxy.size.height
+      } action: { height in
+        viewportHeight = height
       }
     } else {
       ContentUnavailableView(
