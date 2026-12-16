@@ -77,3 +77,10 @@ catalog only reads from it.
 ## License
 
 MIT. See LICENSE.
+
+## Themes
+
+Shelfmark ships in Blueprint Dark by default. Settings → Theme switches to the
+light "paper blueprint" look; the choice applies live and persists. Both panels
+resize from their edges (double-click resets), and the tree scroll thumb follows
+your scroll.
