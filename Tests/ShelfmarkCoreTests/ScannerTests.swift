@@ -9,7 +9,7 @@ struct ScannerTests {
     let world = try World(excludes: ["Caches"])
     defer { world.remove() }
     let excludes = Mutex<[String]>([])
-    let walker = FakeWalker { _, given, visit in
+    let walker = FakeWalker { _, given, _, visit in
       excludes.withLock { $0 = given }
       try visit(dir("a"))
       try visit(file("a/b", 3))
@@ -39,7 +39,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     let writer = RecordingWriter(world.catalog)
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       for index in 0..<2001 { try visit(file("f\(index)", 1)) }
     }
 
@@ -55,7 +55,7 @@ struct ScannerTests {
     try world.scanOldData()
     let writer = RecordingWriter(world.catalog)
     let visited = Mutex(0)
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       for index in 0..<2000 {
         if index == 1500 { withUnsafeCurrentTask { $0?.cancel() } }
         try visit(file("new\(index)", 1))
@@ -78,7 +78,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scanOldData()
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       try visit(file("new", 1))
       withUnsafeCurrentTask { $0?.cancel() }
     }
@@ -94,7 +94,7 @@ struct ScannerTests {
     defer { world.remove() }
     try world.scanOldData()
     let writer = RecordingWriter(world.catalog)
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       for index in 0..<1001 { try visit(file("new\(index)", 1)) }
       throw Broken()
     }
@@ -109,7 +109,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scanOldData()
-    let walker = FakeWalker { root, _, visit in
+    let walker = FakeWalker { root, _, _, visit in
       try FileManager.default.removeItem(at: root)
       try visit(.unreadable("old"))
     }
@@ -124,7 +124,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scanOldData()
-    let walker = FakeWalker { root, _, _ in
+    let walker = FakeWalker { root, _, _, _ in
       let files = FileManager.default
       // The old folder stays, thus the new folder cannot get its file ID.
       try files.moveItem(at: root, to: root.deletingLastPathComponent().appending(path: "gone"))
@@ -140,7 +140,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scanOldData()
-    let walker = FakeWalker { root, _, _ in
+    let walker = FakeWalker { root, _, _, _ in
       try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.path)
     }
     defer {
@@ -159,7 +159,7 @@ struct ScannerTests {
     try world.scanOldData()
     try FileManager.default.removeItem(at: world.root)
 
-    #expect(throws: WalkError.rootUnreadable) { try world.scan(FakeWalker { _, _, _ in }) }
+    #expect(throws: WalkError.rootUnreadable) { try world.scan(FakeWalker { _, _, _, _ in }) }
 
     #expect(try world.rootNames() == ["old"])
   }
@@ -168,7 +168,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     let spy = SpyEnricher()
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       try visit(dir("a"))
       try visit(file("link", 1, symlink: true))
       try visit(file("cloud", 2, dataless: true))
@@ -190,7 +190,7 @@ struct ScannerTests {
     let spy = SpyEnricher()
 
     try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(file("f", 1, dataless: true, modified: firstDate))
       },
       enrichers: hasEnrichers ? [spy] : [])
@@ -208,7 +208,7 @@ struct ScannerTests {
     try world.scanEnrichedFile()
 
     try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(file("f", size, dataless: true, modified: modified))
       })
 
@@ -223,7 +223,7 @@ struct ScannerTests {
     defer { world.remove() }
 
     try world.scan(
-      FakeWalker { _, _, visit in try visit(file("f", 1)) },
+      FakeWalker { _, _, _, visit in try visit(file("f", 1)) },
       enrichers: [FingerprintStub(), PreviewKeyStub()])
 
     let stored = try #require(
@@ -236,7 +236,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     // The sizes identify the files. The two folder names are equivalent, but not equal.
-    let first = FakeWalker { _, _, visit in
+    let first = FakeWalker { _, _, _, visit in
       try visit(dir("\u{C9}"))
       try visit(file("\u{C9}/f", 1))
       try visit(dir("E\u{301}"))
@@ -246,7 +246,7 @@ struct ScannerTests {
     try world.scan(first)
     let spy = SpyEnricher()
     // The walk goes into a folder and then comes back to its parent.
-    let second = FakeWalker { _, _, visit in
+    let second = FakeWalker { _, _, _, visit in
       try visit(dir("\u{C9}"))
       try visit(file("\u{C9}/f", 10))
       try visit(file("\u{C9}/new", 10))
@@ -264,7 +264,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     let writer = RecordingWriter(world.catalog)
-    let walker = FakeWalker { _, _, visit in
+    let walker = FakeWalker { _, _, _, visit in
       try visit(file("one", 1))
       try visit(dir("a"))
       try visit(file("a/two", 1))
@@ -285,7 +285,7 @@ struct ScannerTests {
     let spy = SpyEnricher()
 
     try world.scan(
-      FakeWalker { _, _, visit in try visit(file(name, 1)) }, enrichers: [spy])
+      FakeWalker { _, _, _, visit in try visit(file(name, 1)) }, enrichers: [spy])
 
     let call = try #require(spy.calls.first)
     #expect(Array(call.urlPath.utf8) == Array((world.root.path + "/" + name).utf8))
@@ -297,7 +297,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(dir("a"))
         try visit(dir("a/locked"))
         try visit(file("a/locked/gone", 5))
@@ -309,7 +309,7 @@ struct ScannerTests {
         sourceID: world.source.id, folderPath: "a/locked")[Data("gone".utf8)])
 
     let report = try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(dir("a"))
         try visit(dir("a/locked"))
         try visit(.unreadable("a/locked"))
@@ -341,7 +341,7 @@ struct ScannerTests {
     defer { world.remove() }
 
     let report = try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(dir("a"))
         try visit(dir("a/locked"))
         try visit(.unreadable("a/locked"))
@@ -360,7 +360,7 @@ struct ScannerTests {
     let world = try World()
     defer { world.remove() }
     try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(dir("a"))
         try visit(dir("a/locked"))
         try visit(file("a/locked/gone", 5))
@@ -368,7 +368,7 @@ struct ScannerTests {
       })
 
     try world.scan(
-      FakeWalker { _, _, visit in
+      FakeWalker { _, _, _, visit in
         try visit(dir("a"))
         try visit(file("a/fresh", 1))
       })
@@ -394,7 +394,7 @@ struct ScannerTests {
     try world.catalog.append(
       [NewEntry(walked: WalkedEntry(relativePath: "next", name: "next"))], scanID: staged)
 
-    try world.scan(FakeWalker { _, _, visit in try visit(file("new", 1)) })
+    try world.scan(FakeWalker { _, _, _, visit in try visit(file("new", 1)) })
 
     #expect(try world.rootNames() == ["new"])
     #expect(try world.catalog.children(sourceID: other.id, parentID: nil).map(\.name) == ["kept"])
@@ -430,14 +430,14 @@ private struct Broken: Error {}
 
 private struct FakeWalker: FileWalker {
   typealias Visit = (WalkEvent) throws -> Void
-  let body: @Sendable (URL, [String], Visit) throws -> Void
+  let body: @Sendable (URL, [String], Bool, Visit) throws -> Void
 
-  init(_ body: @escaping @Sendable (URL, [String], Visit) throws -> Void) {
+  init(_ body: @escaping @Sendable (URL, [String], Bool, Visit) throws -> Void) {
     self.body = body
   }
 
-  func walk(root: URL, excludes: [String], visit: Visit) throws {
-    try body(root, excludes, visit)
+  func walk(root: URL, excludes: [String], skipHidden: Bool, visit: Visit) throws {
+    try body(root, excludes, skipHidden, visit)
   }
 }
 
@@ -469,13 +469,13 @@ private struct World {
 
   /// Finishes a scan that finds one file with the name `old`.
   func scanOldData() throws {
-    try scan(FakeWalker { _, _, visit in try visit(file("old", 1)) })
+    try scan(FakeWalker { _, _, _, visit in try visit(file("old", 1)) })
   }
 
   /// Finishes a scan that stores a fingerprint and a preview key for the file `f`.
   func scanEnrichedFile() throws {
     try scan(
-      FakeWalker { _, _, visit in try visit(file("f", 1, modified: firstDate)) },
+      FakeWalker { _, _, _, visit in try visit(file("f", 1, modified: firstDate)) },
       enrichers: [FingerprintStub(), PreviewKeyStub()])
   }
 

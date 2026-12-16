@@ -1,5 +1,48 @@
 import Foundation
 
+/// Tells if an exclude line uses the glob wildcards `*` or `?`.
+public func isGlob(_ line: String) -> Bool {
+  line.contains("*") || line.contains("?")
+}
+
+/// One compiled exclude pattern.
+public struct ExcludePattern: Sendable {
+  private let line: String
+  private let regex: NSRegularExpression?
+
+  /// Compiles one exclude line: a name, a `/`-rooted path, or a glob.
+  public init(_ line: String) {
+    self.line = line
+    // The translation escapes every other byte, so the pattern is always valid.
+    regex = isGlob(line)
+      ? try! NSRegularExpression(pattern: ExcludePattern.regularExpression(line))
+      : nil
+  }
+
+  /// Tells if a folder named `name` at `relativePath` is excluded.
+  public func matches(name: String, relativePath: String) -> Bool {
+    guard let regex else {
+      return line == name || line == "/" + relativePath
+    }
+    // A `/`-pattern anchors at the root, so the path keeps the separator.
+    let target = line.hasPrefix("/") ? "/" + relativePath : name
+    return regex.firstMatch(in: target, range: NSRange(target.startIndex..., in: target)) != nil
+  }
+
+  private static func regularExpression(_ pattern: String) -> String {
+    var parts = ["^"]
+    for scalar in pattern.unicodeScalars {
+      switch scalar {
+      case "*": parts.append("[^/]*")
+      case "?": parts.append("[^/]")
+      default: parts.append(NSRegularExpression.escapedPattern(for: String(scalar)))
+      }
+    }
+    parts.append("$")
+    return parts.joined()
+  }
+}
+
 /// Walks a folder tree on a mounted file system.
 public struct FileSystemWalker: FileWalker {
   private let isMountPoint: @Sendable (URL) -> Bool
@@ -48,21 +91,26 @@ public struct FileSystemWalker: FileWalker {
     (try? folder.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true
   }
 
-  public func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws {
+  public func walk(
+    root: URL, excludes: [String], skipHidden: Bool, visit: (WalkEvent) throws -> Void
+  ) throws {
     guard let names = listFolder(root.path) else {
       throw WalkError.rootUnreadable
     }
     try walk(
-      names, in: root, at: root.path, prefix: "", excludes: Set(excludes), visit: visit)
+      names, in: root, at: root.path, prefix: "", patterns: excludes.map(ExcludePattern.init),
+      skipHidden: skipHidden, visit: visit)
   }
 
   private func walk(
     _ names: [String], in folder: URL, at folderPath: String, prefix: String,
-    excludes: Set<String>, visit: (WalkEvent) throws -> Void
+    patterns: [ExcludePattern], skipHidden: Bool, visit: (WalkEvent) throws -> Void
   ) throws {
     for name in names {
       // The pool releases the Foundation objects of each item during a long walk.
       try autoreleasepool {
+        // A pruned folder skips its whole subtree, so drop a hidden item first.
+        if skipHidden, name.hasPrefix(".") { return }
         let path = prefix + name
         let url = folder.appending(path: name)
         // Give the system this string, not `url.path`. A URL changes the bytes of some names.
@@ -81,7 +129,9 @@ public struct FileSystemWalker: FileWalker {
           try visit(.entry(entry))
           return
         }
-        if excludes.contains(name) || excludes.contains("/" + path) || isMountPoint(url) {
+        if patterns.contains(where: { $0.matches(name: name, relativePath: path) })
+          || isMountPoint(url)
+        {
           return
         }
         entry.isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
@@ -91,7 +141,8 @@ public struct FileSystemWalker: FileWalker {
           return
         }
         try walk(
-          children, in: url, at: itemPath, prefix: path + "/", excludes: excludes, visit: visit)
+          children, in: url, at: itemPath, prefix: path + "/", patterns: patterns,
+          skipHidden: skipHidden, visit: visit)
       }
     }
   }

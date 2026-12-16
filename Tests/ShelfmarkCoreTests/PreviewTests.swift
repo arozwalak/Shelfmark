@@ -284,7 +284,7 @@ struct PreviewTests {
     try catalog.finishScan(live)
 
     let scanner = SourceScanner(
-      walker: PreviewWalker { _, _, visit in
+      walker: PreviewWalker { _, _, _, visit in
         try visit(.entry(
           WalkedEntry(
             relativePath: "cloud.jpg", name: "cloud.jpg", isDataless: true, size: 5,
@@ -357,14 +357,18 @@ private struct TempFolder {
 }
 
 private struct PreviewWalker: FileWalker {
-  let body: @Sendable (URL, [String], (WalkEvent) throws -> Void) throws -> Void
+  let body: @Sendable (URL, [String], Bool, (WalkEvent) throws -> Void) throws -> Void
 
-  init(_ body: @escaping @Sendable (URL, [String], (WalkEvent) throws -> Void) throws -> Void) {
+  init(
+    _ body: @escaping @Sendable (URL, [String], Bool, (WalkEvent) throws -> Void) throws -> Void
+  ) {
     self.body = body
   }
 
-  func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws {
-    try body(root, excludes, visit)
+  func walk(
+    root: URL, excludes: [String], skipHidden: Bool, visit: (WalkEvent) throws -> Void
+  ) throws {
+    try body(root, excludes, skipHidden, visit)
   }
 }
 

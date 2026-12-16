@@ -70,7 +70,8 @@ public struct SourceScanner: Sendable {
     var unreadable: [String] = []
     var batch: [NewEntry] = []
     var previous = PreviousFiles(writer: writer, sourceID: source.id)
-    try walker.walk(root: root, excludes: source.excludes) { event in
+    // Task 3 wires the source's hidden switch into this argument.
+    try walker.walk(root: root, excludes: source.excludes, skipHidden: false) { event in
       try Task.checkCancellation()
       switch event {
       case .unreadable(let path):

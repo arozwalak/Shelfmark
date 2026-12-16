@@ -5,10 +5,11 @@ import Testing
 @testable import ShelfmarkCore
 
 private func events(
-  _ root: URL, excludes: [String] = [], walker: any FileWalker = FileSystemWalker()
+  _ root: URL, excludes: [String] = [], skipHidden: Bool = false,
+  walker: any FileWalker = FileSystemWalker()
 ) throws -> [WalkEvent] {
   var events: [WalkEvent] = []
-  try walker.walk(root: root, excludes: excludes) { events.append($0) }
+  try walker.walk(root: root, excludes: excludes, skipHidden: skipHidden) { events.append($0) }
   return events
 }
 
@@ -63,6 +64,59 @@ private func setPermissions(_ mode: Int, _ url: URL) throws {
 
   // A file that has an excluded name stays, because excludes apply to folders only.
   #expect(Set(found.map(\.relativePath)) == ["d", "d/x", "d/x/f", "d/e", "d/e/Caches"])
+}
+
+@Test func wildcardNameMatchesAtAnyDepth() throws {
+  let root = try makeTree(["a/.git/config": 1, "a/.Trash/f": 1, "x.tmp/f": 1, "a/keep": 0])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let found = entries(try events(root, excludes: [".*", "*.tmp"]))
+
+  #expect(Set(found.map(\.relativePath)) == ["a", "a/keep"])
+}
+
+@Test func wildcardPathPatternAnchorsAtRoot() throws {
+  let root = try makeTree(["Library/Caches/f/x": 1, "Users/Library/Caches/f": 1, "Library/etc": 0])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let found = entries(try events(root, excludes: ["/Library/Caches/*"]))
+
+  #expect(
+    Set(found.map(\.relativePath))
+      == ["Library", "Library/Caches", "Library/etc", "Users", "Users/Library",
+          "Users/Library/Caches", "Users/Library/Caches/f"])
+}
+
+@Test func wildcardsNeverCrossSlash() {
+  let pattern = ExcludePattern("/a/*b*")
+  // The `*b*` part may span one path component only.
+  #expect(pattern.matches(name: "xb", relativePath: "a/xb"))
+  #expect(pattern.matches(name: "big", relativePath: "a/big"))
+  #expect(!pattern.matches(name: "c", relativePath: "a/b/c"))
+  #expect(!pattern.matches(name: "b", relativePath: "b"))
+}
+
+@Test func plainLinesKeepPreviousSemantics() throws {
+  let root = try makeTree(["d/Caches/f": 1, "x/f": 1, "d/x/f": 1, "d/e/Caches": 1])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let found = entries(try events(root, excludes: ["Caches", "/x"]))
+
+  #expect(Set(found.map(\.relativePath)) == ["d", "d/x", "d/x/f", "d/e", "d/e/Caches"])
+  let exact = entries(try events(root, excludes: ["/d/x"]))
+  #expect(Set(exact.map(\.relativePath)) == ["d", "d/Caches", "d/Caches/f", "d/e", "d/e/Caches", "x", "x/f"])
+}
+
+@Test func skipHiddenDropsLeadingDotItemsOnly() throws {
+  let root = try makeTree([".hidden/f": 1, ".file": 1, "plain/f": 1, "plain/.dot": 1])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let hidden = entries(try events(root, skipHidden: true))
+  #expect(Set(hidden.map(\.relativePath)) == ["plain", "plain/f"])
+
+  let shown = entries(try events(root))
+  #expect(
+    Set(shown.map(\.relativePath)) == ["plain", "plain/f", "plain/.dot", ".hidden", ".hidden/f", ".file"])
 }
 
 @Test func recordsSymlinkAndDoesNotFollow() throws {
@@ -143,7 +197,7 @@ private func setPermissions(_ mode: Int, _ url: URL) throws {
   var visits = 0
 
   #expect(throws: Stop.self) {
-    try FileSystemWalker().walk(root: root, excludes: []) { _ in
+    try FileSystemWalker().walk(root: root, excludes: [], skipHidden: false) { _ in
       visits += 1
       throw Stop()
     }

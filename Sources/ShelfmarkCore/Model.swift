@@ -44,10 +44,14 @@ public enum WalkError: Error {
 public protocol FileWalker: Sendable {
   /// Visits all items below `root`. A folder is visited before its contents.
   ///
-  /// An exclude that starts with `/` is a folder path from the root.
-  /// All other excludes are folder names at any depth.
+  /// An exclude that starts with `/` is a folder path from the root, and may hold the
+  /// wildcards `*` and `?`. All other excludes are names at any depth, again with
+  /// optional wildcards. A wildcard never spans the `/` of a path.
+  /// With `skipHidden`, an item whose name starts with a dot is dropped with its subtree.
   /// An error from `visit` stops the walk and goes to the caller.
-  func walk(root: URL, excludes: [String], visit: (WalkEvent) throws -> Void) throws
+  func walk(
+    root: URL, excludes: [String], skipHidden: Bool, visit: (WalkEvent) throws -> Void
+  ) throws
 }
 
 public enum SourceKind: String, Codable, Sendable {
