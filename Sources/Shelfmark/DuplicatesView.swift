@@ -30,7 +30,7 @@ private struct ControlBar: View {
   var body: some View {
     HStack(spacing: Theme.spacingM) {
       ControlPill {
-        Text("Minimum size").foregroundStyle(theme.color(theme.palette.textSecondary))
+        Text("Minimum size").foregroundStyle(theme.textSecondary)
         TextField(
           "Minimum size", text: $duplicates.minimumSizeText, prompt: Text("Any")
         )
@@ -46,7 +46,7 @@ private struct ControlBar: View {
       Spacer()
       Text("APFS clones can appear here although they use little extra space.")
         .font(.caption)
-        .foregroundStyle(theme.color(theme.palette.textSecondary))
+        .foregroundStyle(theme.textSecondary)
     }
     .textFieldStyle(.plain)
     .padding(Theme.spacingM)
@@ -160,15 +160,15 @@ private struct GroupHeader: View {
           statusBadge
           Text("\(group.copies.count) copies")
           Text("· \(group.wastedBytes, format: .byteCount(style: .file)) wasted")
-            .foregroundStyle(theme.color(theme.palette.textSecondary))
+            .foregroundStyle(theme.textSecondary)
             .monospacedDigit()
         }
         Text("Each copy is \(group.size, format: .byteCount(style: .file))")
           .font(.caption)
-          .foregroundStyle(theme.color(theme.palette.textSecondary))
+          .foregroundStyle(theme.textSecondary)
         if let note {
           Text(note).font(.caption)
-            .foregroundStyle(theme.color(theme.palette.textSecondary))
+            .foregroundStyle(theme.textSecondary)
         }
       }
       Spacer()
@@ -204,7 +204,7 @@ private struct GroupHeader: View {
       .overlay(
         shape.strokeBorder(theme.panelBorder.opacity(confirmed ? 0 : 0.6)))
       .foregroundStyle(
-        confirmed ? theme.color(theme.palette.text) : theme.color(theme.palette.textSecondary))
+        confirmed ? theme.color(theme.palette.text) : theme.textSecondary)
       .accessibilityLabel(confirmed ? "Confirmed" : "Likely")
   }
 
@@ -223,6 +223,8 @@ private struct CopyRow: View {
   let model: AppModel
   let copy: SearchHit
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     HStack {
       Label(copy.entry.name, systemImage: "doc")
@@ -232,13 +234,13 @@ private struct CopyRow: View {
       VStack(alignment: .trailing) {
         Text("\(copy.sourceName)/\(copy.path)")
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(theme.textSecondary)
           .lineLimit(1)
           .truncationMode(.middle)
           .help("\(copy.sourceName)/\(copy.path)")
       }
       Text(copy.entry.size, format: .byteCount(style: .file))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(theme.textSecondary)
         .monospacedDigit()
       revealButton
     }

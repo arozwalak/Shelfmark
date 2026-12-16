@@ -257,11 +257,13 @@ private struct FilterBar: View {
   let model: AppModel
   @Bindable var search: SearchModel
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.spacingM) {
       HStack(spacing: Theme.spacingM) {
         FilterPill {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          Image(systemName: "magnifyingglass").foregroundStyle(theme.textSecondary)
           TextField("Search names", text: $search.text, prompt: Text("Search names"))
         }
         Picker("Show", selection: $search.kind) {
@@ -339,9 +341,11 @@ private struct SizeField: View {
   @Binding var text: String
   @Binding var unit: SizeUnit
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     FilterPill {
-      Text(label).foregroundStyle(.secondary)
+      Text(label).foregroundStyle(theme.textSecondary)
       TextField("Any", text: $text).frame(maxWidth: 64)
       Picker("Unit", selection: $unit) {
         ForEach(SizeUnit.allCases) { unit in
@@ -466,15 +470,15 @@ private struct ResultsArea: View {
       .width(min: 150, ideal: 240)
       TableColumn("Size", value: \.entry.size) { hit in
         Text(hit.entry.size, format: .byteCount(style: .file))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(theme.textSecondary)
           .monospacedDigit()
       }
       TableColumn("Source", value: \.sourceName) { hit in
-        Text(hit.sourceName).foregroundStyle(.secondary).lineLimit(1)
+        Text(hit.sourceName).foregroundStyle(theme.textSecondary).lineLimit(1)
       }
       TableColumn("Path") { hit in
         Text(hit.path)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(theme.textSecondary)
           .lineLimit(1).truncationMode(.middle)
           .help(hit.path)
       }
@@ -500,7 +504,7 @@ private struct ResultsArea: View {
 
   private var footer: some View {
     HStack {
-      Text("\(search.hits.count.formatted()) shown").foregroundStyle(.secondary)
+      Text("\(search.hits.count.formatted()) shown").foregroundStyle(theme.textSecondary)
       Spacer()
       if search.isSearching {
         ProgressView().controlSize(.small)

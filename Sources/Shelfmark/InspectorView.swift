@@ -80,7 +80,7 @@ struct InspectorView: View {
   private func header(_ hit: SearchHit) -> some View {
     HStack(alignment: .top, spacing: 6) {
       Image(systemName: hit.entry.isFolder ? "folder" : "doc")
-        .foregroundStyle(.secondary)
+        .foregroundStyle(theme.textSecondary)
       Text(hit.entry.name)
         .font(.title3)
         .lineLimit(3)
@@ -119,7 +119,7 @@ struct InspectorView: View {
   /// One bordered field row: the label on the left, the value on the right.
   private func fieldRow(_ name: String, @ViewBuilder value: () -> some View) -> some View {
     HStack {
-      Text(name).foregroundStyle(theme.color(theme.palette.textSecondary))
+      Text(name).foregroundStyle(theme.textSecondary)
       Spacer()
       value()
     }
@@ -133,10 +133,10 @@ struct InspectorView: View {
     VStack(alignment: .leading, spacing: 2) {
       Text("Path")
         .font(.caption)
-        .foregroundStyle(theme.color(theme.palette.textSecondary))
+        .foregroundStyle(theme.textSecondary)
       Text("\(hit.sourceName)/\(hit.path)")
         .font(.caption)
-        .foregroundStyle(theme.color(theme.palette.textSecondary))
+        .foregroundStyle(theme.textSecondary)
         .textSelection(.enabled)
     }
     .padding(.horizontal, Theme.spacingM)
@@ -162,11 +162,12 @@ struct InspectorView: View {
       NSWorkspace.shared.activateFileViewerSelecting([url])
     } label: {
       // The gradient capsule matches the Scan Disk button of the sidebar.
+      // The gradient ink keeps AA over the wash: accentBottom is 4.96:1.
       Label("Reveal in Finder", systemImage: "folder")
         .frame(maxWidth: .infinity)
         .padding(.vertical, Theme.spacingM)
         .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(theme.accent))
-        .foregroundStyle(theme.color(theme.palette.textOnAccent))
+        .foregroundStyle(theme.textOnAccent)
     }
     .buttonStyle(.plain)
     // The gate is the roots only. A stat of a stale share must not run on the main thread.

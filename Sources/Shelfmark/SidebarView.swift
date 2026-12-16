@@ -11,6 +11,9 @@ enum SidebarItem: Hashable {
 /// The list of sources, with the actions for them.
 struct SidebarView: View {
   @Bindable var model: AppModel
+  /// The stored width of the sidebar. The grip clamps the stored value.
+  @AppStorage(PanelWidths.sidebarKey) private var sidebarWidth =
+    Double(PanelWidths.sidebarDefault)
   @Environment(\.theme) private var theme
   @State private var isAdding = false
   @State private var sourceToRemove: Source?
@@ -36,7 +39,7 @@ struct SidebarView: View {
         } header: {
           Text("Sources")
             .font(.caption)
-            .foregroundStyle(theme.color(theme.palette.textSecondary))
+            .foregroundStyle(theme.textSecondary)
         }
         Section {
           SourcePill(model: model, source: nil, isSelected: model.screen == .duplicates)
@@ -51,6 +54,13 @@ struct SidebarView: View {
       footerChips
       scanDiskButton
     }
+    // The grip rides the trailing border of the leading sidebar. Drag right
+    // grows the width.
+    .overlay(alignment: .trailing) { panelGrip }
+    // The fixed column width follows the stored value, so the native splitter
+    // has no drag of its own. The grip owns the sizing: it persists each drag
+    // change against this value, and double-click resets it to the default.
+    .navigationSplitViewColumnWidth(CGFloat(sidebarWidth))
     .background(BlueprintBackground())
     .toolbar {
       Button("Add Source", systemImage: "plus") { isAdding = true }
@@ -88,6 +98,23 @@ struct SidebarView: View {
     Text("Shelfmark")
       .font(.system(size: 17, weight: .bold))
       .foregroundStyle(theme.accent)
+  }
+
+  /// The width grip of the sidebar. It drives the stored width live.
+  private var panelGrip: some View {
+    PanelGrip(
+      width: sidebarWidthBinding,
+      min: PanelWidths.sidebarMin,
+      max: PanelWidths.sidebarMax,
+      default: PanelWidths.sidebarDefault,
+      direction: .leading)
+  }
+
+  /// Bridges the stored Double width to the CGFloat binding that the grip drives.
+  private var sidebarWidthBinding: Binding<CGFloat> {
+    Binding(
+      get: { CGFloat(sidebarWidth) },
+      set: { sidebarWidth = Double($0) })
   }
 
   /// Joins the sidebar selection with the selected source and the duplicates screen.
@@ -145,11 +172,12 @@ struct SidebarView: View {
       Button {
         model.scan(source)
       } label: {
+        // The accent gradient ink keeps AA over the wash: accentBottom is 4.96:1.
         Label("Scan Disk", systemImage: "arrow.clockwise")
           .frame(maxWidth: .infinity)
           .padding(.vertical, Theme.spacingM)
           .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(theme.accent))
-          .foregroundStyle(theme.color(theme.palette.textOnAccent))
+          .foregroundStyle(theme.textOnAccent)
       }
       .buttonStyle(.plain)
       .disabled(gated)
@@ -178,7 +206,7 @@ private struct Chip<Label: View>: View {
   var body: some View {
     label
       .font(.system(size: 11))
-      .foregroundStyle(theme.color(theme.palette.textSecondary))
+      .foregroundStyle(theme.textSecondary)
       .padding(.horizontal, Theme.spacingM)
       .padding(.vertical, Theme.spacingS + 2)
       .background(
@@ -214,12 +242,16 @@ private struct SourcePill: View {
   var body: some View {
     HStack(spacing: Theme.spacingM) {
       Image(systemName: icon)
-        .foregroundStyle(theme.color(theme.palette.textSecondary))
+        .foregroundStyle(theme.textSecondary)
       if let source {
         VStack(alignment: .leading) {
-          Text(source.name).lineLimit(1).font(.system(size: 13.5))
+          // The selected pill draws over the selection wash. It needs the ink
+          // of that wash; a system label would compute about 2.4:1.
+          Text(source.name)
+            .lineLimit(1).font(.system(size: 13.5))
+            .foregroundStyle(isSelected ? theme.textOnSelection : theme.text)
           Text(status(of: source)).font(.caption).foregroundStyle(
-            theme.color(theme.palette.textSecondary))
+            theme.textSecondary)
         }
         Spacer()
         if model.isScanning(source.id) || model.removing.contains(source.id) {
@@ -229,7 +261,9 @@ private struct SourcePill: View {
         }
         badge(of: source)
       } else {
-        Text("Duplicates").font(.system(size: 13.5))
+        Text("Duplicates")
+          .font(.system(size: 13.5))
+          .foregroundStyle(model.screen == .duplicates ? theme.textOnSelection : theme.text)
         Spacer()
       }
     }
@@ -261,7 +295,7 @@ private struct SourcePill: View {
       .padding(.horizontal, 5)
       .padding(.vertical, 2)
       .background(Capsule().fill(theme.thumb.opacity(0.30)))
-      .foregroundStyle(theme.color(theme.palette.text))
+      .foregroundStyle(theme.text)
       .help(connected ? "Connected" : "Offline")
       .accessibilityLabel(connected ? "Connected" : "Offline")
   }
@@ -304,14 +338,14 @@ private struct ExcludeEditorView: View {
     VStack(alignment: .leading, spacing: Theme.spacingM) {
       Text("Excluded Folders")
         .font(.headline)
-        .foregroundStyle(theme.color(theme.palette.text))
+        .foregroundStyle(theme.text)
       TextEditor(text: $excludesText)
         .font(.body.monospaced())
         .scrollContentBackground(.hidden)
         .frame(minHeight: 120)
       Text(
         "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. The next scan uses the list."
-      ).font(.caption).foregroundStyle(theme.color(theme.palette.textSecondary))
+      ).font(.caption).foregroundStyle(theme.textSecondary)
       HStack {
         Button("Save Excludes") { save() }
           .disabled(!excludesChanged)

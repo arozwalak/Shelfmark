@@ -5,6 +5,9 @@ import SwiftUI
 
 @main
 struct ShelfmarkApp: App {
+  // The Settings scene is a separate window. This stored choice pins its
+  // scheme too, so both windows render the same theme appearance.
+  @AppStorage(ThemeKind.storageKey) private var themeKind: ThemeKind = .dark
   @State private var model: AppModel?
   @State private var failure: String?
 
@@ -21,6 +24,9 @@ struct ShelfmarkApp: App {
         }
       }
       .frame(width: 440, height: 480)
+      // The scheme is pinned here, at the window root. SettingsView does not
+      // need to pin it again.
+      .preferredColorScheme(themeKind == .dark ? .dark : .light)
     }
   }
 }
@@ -113,7 +119,6 @@ private struct MainView: View {
   var body: some View {
     NavigationSplitView {
       SidebarView(model: model)
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260)
     } detail: {
       Group {
         switch model.screen {
@@ -180,6 +185,9 @@ private struct MainView: View {
     }
     // The theme choice changes live. Every view reads the theme from the environment.
     .environment(\.theme, theme)
+    // The system colors follow the theme. Without the pin, a system-dynamic
+    // label can render the wrong appearance over a themed canvas.
+    .preferredColorScheme(themeKind == .dark ? .dark : .light)
   }
 
   private func refresh() {

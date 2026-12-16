@@ -43,6 +43,15 @@ struct Theme {
 
   /// The main canvas color.
   var canvas: Color { color(palette.canvas) }
+  /// The main text color. One row or caption draws with it over the canvas.
+  var text: Color { color(palette.text) }
+  /// The secondary text color. Use it for the captions and the dim labels.
+  var textSecondary: Color { color(palette.textSecondary) }
+  /// The ink for text over the selection wash. It keeps AA contrast against
+  /// both selection stops in both themes.
+  var textOnSelection: Color { color(palette.textOnSelection) }
+  /// The ink for text over the accent gradient.
+  var textOnAccent: Color { color(palette.textOnAccent) }
   /// The panel fill color.
   var panel: Color { color(palette.panel) }
   /// The panel border color.

@@ -8,6 +8,11 @@ struct SettingsView: View {
   let model: AppModel
   @AppStorage(ThemeKind.storageKey) private var themeKind: ThemeKind = .dark
   @State private var selectedSourceID: Int64?
+
+  /// The theme of this scene. The app pins the scheme of this window.
+  private var theme: Theme {
+    Theme(palette: themeKind == .dark ? Palettes.dark : Palettes.light)
+  }
   /// The text of the exclude editor. One exclude is one line.
   @State private var excludesText = ""
   @State private var totalBytes: Int64?
@@ -59,11 +64,14 @@ struct SettingsView: View {
         }
         Text(
           "The move needs an empty folder on this Mac. After the move, Shelfmark quits. Open it again to use the new location."
-        ).font(.caption).foregroundStyle(.secondary)
+        ).font(.caption).foregroundStyle(theme.textSecondary)
       }
     }
     .formStyle(.grouped)
     .frame(width: 420, height: 440)
+    // The theme reaches the scene root here. Child views, such as the
+    // backdrop of the empty state, read it from the environment.
+    .environment(\.theme, theme)
     .onChange(of: selectedSourceID, initial: true) { loadExcludes() }
     .task { totalBytes = await model.totalPreviewBytes() }
     .fileImporter(
@@ -125,7 +133,7 @@ struct SettingsView: View {
 
   private func excludesEditor(_ source: Source) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text("Excluded Folders").foregroundStyle(.secondary)
+      Text("Excluded Folders").foregroundStyle(theme.textSecondary)
       TextEditor(text: $excludesText)
         .font(.body.monospaced())
         .scrollContentBackground(.hidden)
@@ -137,7 +145,7 @@ struct SettingsView: View {
       }
       Text(
         "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. The next scan uses the list."
-      ).font(.caption).foregroundStyle(.secondary)
+      ).font(.caption).foregroundStyle(theme.textSecondary)
     }
   }
 

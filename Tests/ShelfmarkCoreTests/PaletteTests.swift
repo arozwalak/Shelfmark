@@ -15,6 +15,14 @@ struct PaletteTests {
     }
   }
 
+  /// Both themes keep the selection-row ink at AA contrast against both wash stops.
+  @Test func selectionTextKeepsContrastInBothPalettes() {
+    for palette in [Palettes.dark, Palettes.light] {
+      #expect(contrastRatio(palette.textOnSelection, palette.selectionStart) >= 4.5)
+      #expect(contrastRatio(palette.textOnSelection, palette.selectionEnd) >= 4.5)
+    }
+  }
+
   /// The luminance and ratio math match the WCAG reference values.
   @Test func lumAndRatioMath() {
     let white = RGB(r: 1, g: 1, b: 1)

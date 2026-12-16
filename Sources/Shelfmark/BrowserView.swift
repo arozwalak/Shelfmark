@@ -38,7 +38,7 @@ struct BrowserView: View {
       .navigationTitle(source.name)
       .navigationSubtitle(
         Text(model.roots[source.id]?.path ?? "Offline")
-          .foregroundStyle(theme.color(theme.palette.textSecondary)))
+          .foregroundStyle(theme.textSecondary))
     } else {
       ContentUnavailableView(
         "No Source Selected", systemImage: "sidebar.left",
@@ -52,6 +52,8 @@ private struct ScanStatusView: View {
   let model: AppModel
   let id: Int64
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     HStack {
       ProgressView().controlSize(.small)
@@ -61,7 +63,7 @@ private struct ScanStatusView: View {
             "\(progress.files.formatted()) files, \(progress.folders.formatted()) folders, \(progress.bytes.formatted(.byteCount(style: .file)))"
           )
           Text(progress.currentPath)
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(theme.textSecondary)
             .lineLimit(1).truncationMode(.middle)
         } else {
           Text("Starting the scan…")
@@ -314,13 +316,16 @@ private struct EntryRow: View {
       .frame(width: 14)
       Label(entry.name, systemImage: entry.isFolder ? "folder" : "doc")
         .lineLimit(1).truncationMode(.middle)
+        // The selected row draws over the selection wash. It needs the ink of
+        // that wash; a system label would compute about 2.4:1.
+        .foregroundStyle(isHighlighted ? theme.textOnSelection : theme.text)
       Spacer()
       if let modified = entry.modified {
         Text(modified, format: .dateTime.year().month().day())
-          .foregroundStyle(.secondary)
+          .foregroundStyle(theme.textSecondary)
       }
       Text(entry.size, format: .byteCount(style: .file))
-        .foregroundStyle(.secondary).monospacedDigit()
+        .foregroundStyle(theme.textSecondary).monospacedDigit()
         .frame(width: 90, alignment: .trailing)
     }
     .padding(.leading, CGFloat(row.depth) * 16)

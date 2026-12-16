@@ -14,6 +14,9 @@ public struct RGB: Sendable, Equatable {
 }
 
 /// One theme's color tokens, mapped to SwiftUI by the app layer.
+///
+/// `textOnSelection` is the ink for text that sits on the selection wash. It
+/// must keep AA contrast against both `selectionStart` and `selectionEnd`.
 public struct Palette: Sendable, Equatable {
   public var canvas: RGB
   public var panel: RGB
@@ -23,6 +26,7 @@ public struct Palette: Sendable, Equatable {
   public var text: RGB
   public var textSecondary: RGB
   public var textOnAccent: RGB
+  public var textOnSelection: RGB
   public var accentTop: RGB
   public var accentBottom: RGB
   public var selectionStart: RGB
@@ -34,7 +38,7 @@ public struct Palette: Sendable, Equatable {
 
   public init(
     canvas: RGB, panel: RGB, panelBorder: RGB, grid: RGB, gridLine: RGB,
-    text: RGB, textSecondary: RGB, textOnAccent: RGB,
+    text: RGB, textSecondary: RGB, textOnAccent: RGB, textOnSelection: RGB,
     accentTop: RGB, accentBottom: RGB,
     selectionStart: RGB, selectionEnd: RGB, selectionBorder: RGB,
     glow: RGB, thumb: RGB, thumbHover: RGB
@@ -47,6 +51,7 @@ public struct Palette: Sendable, Equatable {
     self.text = text
     self.textSecondary = textSecondary
     self.textOnAccent = textOnAccent
+    self.textOnSelection = textOnSelection
     self.accentTop = accentTop
     self.accentBottom = accentBottom
     self.selectionStart = selectionStart
@@ -70,10 +75,12 @@ public enum Palettes {
     text: rgb(0xE7, 0xF0, 0xFF),
     textSecondary: rgb(0x97, 0xA3, 0xB8),
     textOnAccent: rgb(0x06, 0x10, 0x1E),
+    textOnSelection: rgb(0x06, 0x10, 0x1E),
     accentTop: rgb(0x59, 0xD6, 0xFF),
     accentBottom: rgb(0x3A, 0x7B, 0xFF),
+    // The stop is bright enough that the selection ink keeps 4.8:1 over it.
     selectionStart: rgb(0x3F, 0xB2, 0xE8),
-    selectionEnd: rgb(0x2E, 0x6B, 0xE0),
+    selectionEnd: rgb(0x2E, 0x7D, 0xF0),
     selectionBorder: rgb(0x7F, 0xD8, 0xFF),
     glow: rgb(0x59, 0xD6, 0xFF),
     thumb: rgb(0x2C, 0x4A, 0x77),
@@ -90,6 +97,7 @@ public enum Palettes {
     text: rgb(0x16, 0x27, 0x3D),
     textSecondary: rgb(0x4A, 0x5E, 0x7C),
     textOnAccent: rgb(0x06, 0x10, 0x1E),
+    textOnSelection: rgb(0x06, 0x10, 0x1E),
     accentTop: rgb(0x59, 0xD6, 0xFF),
     accentBottom: rgb(0x3A, 0x7B, 0xFF),
     selectionStart: rgb(0x8F, 0xCE, 0xEA),
