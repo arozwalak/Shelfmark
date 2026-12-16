@@ -62,7 +62,7 @@ private func setPermissions(_ mode: Int, _ url: URL) throws {
 
   let found = entries(try events(root, excludes: ["Caches", "/x"]))
 
-  // A file that has an excluded name stays, because excludes apply to folders only.
+  // Plain excludes apply to folders only, so a file with that name stays.
   #expect(Set(found.map(\.relativePath)) == ["d", "d/x", "d/x/f", "d/e", "d/e/Caches"])
 }
 
@@ -85,6 +85,43 @@ private func setPermissions(_ mode: Int, _ url: URL) throws {
     Set(found.map(\.relativePath))
       == ["Library", "Library/Caches", "Library/etc", "Users", "Users/Library",
           "Users/Library/Caches", "Users/Library/Caches/f"])
+}
+
+// A plain line keeps the folder-only rule. It does not exclude a FILE of the same name.
+@Test func plainLinesStillExcludeFoldersOnly() throws {
+  let root = try makeTree(["d/notes.bak/f": 1, "notes.bak": 1, "keep": 0])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let found = entries(try events(root, excludes: ["notes.bak"]))
+
+  #expect(Set(found.map(\.relativePath)) == ["d", "notes.bak", "keep"])
+}
+
+@Test func wildcardExcludesFilesByName() throws {
+  let root = try makeTree(
+    ["notes.tmp": 1, "x.tmp/f": 1, "keep.txt": 0, "Users/old.tmp": 1, "Users/keep.txt": 0])
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  let found = entries(try events(root, excludes: ["*.tmp", "/Users/*.tmp"]))
+
+  // A glob line excludes a file by its name, and a `/`-glob by the root path.
+  // The matching folder is still pruned with its subtree.
+  #expect(Set(found.map(\.relativePath)) == ["keep.txt", "Users", "Users/keep.txt"])
+}
+
+// Some file systems store names in decomposed form. A pattern in composed form must match.
+@Test func globsMatchEquivalentDecomposedNames() throws {
+  let root = try makeTree([:])
+  defer { try? FileManager.default.removeItem(at: root) }
+  // The file name is decomposed `żół`; the pattern is composed.
+  let name = "z\u{307}o\u{301}\u{142}"
+  try #require(mkdir(root.path + "/" + name, 0o755) == 0)
+  try #require(
+    FileManager.default.createFile(atPath: root.path + "/" + name + ".txt", contents: Data([0])))
+
+  let found = entries(try events(root, excludes: ["\u{17C}*"]))
+
+  #expect(found.isEmpty)
 }
 
 @Test func wildcardsNeverCrossSlash() {

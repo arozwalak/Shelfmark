@@ -13,9 +13,11 @@ public struct ExcludePattern: Sendable {
   /// Compiles one exclude line: a name, a `/`-rooted path, or a glob.
   public init(_ line: String) {
     self.line = line
-    // The translation escapes every other byte, so the pattern is always valid.
+    // The translation escapes each literal, so every pattern is valid today.
+    // If a future syntax change makes a pattern invalid, the line falls back
+    // to the plain-line rule instead of crashing the walk.
     regex = isGlob(line)
-      ? try! NSRegularExpression(pattern: ExcludePattern.regularExpression(line))
+      ? try? NSRegularExpression(pattern: ExcludePattern.regularExpression(line))
       : nil
   }
 
@@ -24,9 +26,24 @@ public struct ExcludePattern: Sendable {
     guard let regex else {
       return line == name || line == "/" + relativePath
     }
+    let target = matchTarget(name: name, relativePath: relativePath)
+    return regex.firstMatch(in: target, range: NSRange(target.startIndex..., in: target)) != nil
+  }
+
+  /// Tells if a FILE named `name` at `relativePath` is excluded.
+  /// A glob line excludes files too. A plain line excludes folders only.
+  public func excludesFile(name: String, relativePath: String) -> Bool {
+    guard let regex else { return false }
+    let target = matchTarget(name: name, relativePath: relativePath)
+    return regex.firstMatch(in: target, range: NSRange(target.startIndex..., in: target)) != nil
+  }
+
+  /// The string that the glob is tested against.
+  private func matchTarget(name: String, relativePath: String) -> String {
     // A `/`-pattern anchors at the root, so the path keeps the separator.
     let target = line.hasPrefix("/") ? "/" + relativePath : name
-    return regex.firstMatch(in: target, range: NSRange(target.startIndex..., in: target)) != nil
+    // Some file systems store names in decomposed form. Compare the composed form.
+    return target.precomposedStringWithCanonicalMapping
   }
 
   private static func regularExpression(_ pattern: String) -> String {
@@ -126,6 +143,10 @@ public struct FileSystemWalker: FileWalker {
         }
         var entry = entry(path: path, name: name, info: info)
         guard entry.isFolder else {
+          // A glob line excludes a file too. A plain line excludes folders only.
+          if patterns.contains(where: { $0.excludesFile(name: name, relativePath: path) }) {
+            return
+          }
           try visit(.entry(entry))
           return
         }

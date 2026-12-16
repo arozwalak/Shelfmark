@@ -47,6 +47,7 @@ public protocol FileWalker: Sendable {
   /// An exclude that starts with `/` is a folder path from the root, and may hold the
   /// wildcards `*` and `?`. All other excludes are names at any depth, again with
   /// optional wildcards. A wildcard never spans the `/` of a path.
+  /// A glob line excludes folders and files. A plain line excludes folders only.
   /// With `skipHidden`, an item whose name starts with a dot is dropped with its subtree.
   /// The hidden check runs before the excludes, so an exclude cannot keep a hidden item.
   /// An error from `visit` stops the walk and goes to the caller.
