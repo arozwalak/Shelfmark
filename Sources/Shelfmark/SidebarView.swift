@@ -20,29 +20,34 @@ struct SidebarView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: Theme.spacingM) {
-          wordmark
+      wordmark
+        .padding(.horizontal, Theme.spacingL)
+        .padding(.top, Theme.spacingL)
+      // The List keeps the native selection, the arrow-key navigation, and the
+      // type-select. The rows carry the pill visuals only.
+      List(selection: selection) {
+        Section {
+          ForEach(model.sources) { source in
+            SourcePill(model: model, source: source, isSelected: isSelected(source))
+              .tag(SidebarItem.source(source.id))
+              .contextMenu { actions(for: source) }
+              .pillRowInsets()
+          }
+        } header: {
           Text("Sources")
             .font(.caption)
             .foregroundStyle(theme.color(theme.palette.textSecondary))
-          ForEach(model.sources) { source in
-            SourcePill(
-              model: model, source: source, isSelected: isSelected(source)
-            ) {
-              selection.wrappedValue = .source(source.id)
-            }
-            .contextMenu { actions(for: source) }
-          }
-          SourcePill(
-            model: model, source: nil,
-            isSelected: model.screen == .duplicates
-          ) {
-            selection.wrappedValue = .duplicates
-          }
         }
-        .padding(Theme.spacingL)
+        Section {
+          SourcePill(model: model, source: nil, isSelected: model.screen == .duplicates)
+            .tag(SidebarItem.duplicates)
+            .pillRowInsets()
+        }
       }
+      .listStyle(.sidebar)
+      .scrollContentBackground(.hidden)
+      // The accent tint harmonizes the stock selection highlight with the palette.
+      .tint(theme.thumb)
       footerChips
       scanDiskButton
     }
@@ -185,46 +190,52 @@ private struct Chip<Label: View>: View {
   }
 }
 
-/// One selectable pill: the source rows and the Duplicates entry.
+/// Keeps one row clear and gives it the pill spacing over the blueprint grid.
+private extension View {
+  func pillRowInsets() -> some View {
+    listRowInsets(EdgeInsets(top: 2, leading: 11, bottom: 2, trailing: 11))
+      .listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
+  }
+}
+
+/// One pill row: a source or the Duplicates entry.
 ///
-/// `source` is nil for the Duplicates entry. `select` runs at every tap. The
-/// pill shows the disk glyph, the name, the status, and the connection badge.
+/// The List owns the selection and the keyboard navigation. The row draws the
+/// pill visuals: the disk glyph, the name, the status, the connection badge.
 private struct SourcePill: View {
   let model: AppModel
   let source: Source?
   let isSelected: Bool
-  let select: () -> Void
 
   @Environment(\.theme) private var theme
   @State private var isHovering = false
 
   var body: some View {
-    Button(action: select) {
-      HStack(spacing: Theme.spacingM) {
-        Image(systemName: icon)
-          .foregroundStyle(theme.color(theme.palette.textSecondary))
-        if let source {
-          VStack(alignment: .leading) {
-            Text(source.name).lineLimit(1).font(.system(size: 13.5))
-            Text(status(of: source)).font(.caption).foregroundStyle(
-              theme.color(theme.palette.textSecondary))
-          }
-          Spacer()
-          if model.isScanning(source.id) || model.removing.contains(source.id) {
-            ProgressView().controlSize(.small)
-          }
-          badge(of: source)
-        } else {
-          Text("Duplicates").font(.system(size: 13.5))
-          Spacer()
+    HStack(spacing: Theme.spacingM) {
+      Image(systemName: icon)
+        .foregroundStyle(theme.color(theme.palette.textSecondary))
+      if let source {
+        VStack(alignment: .leading) {
+          Text(source.name).lineLimit(1).font(.system(size: 13.5))
+          Text(status(of: source)).font(.caption).foregroundStyle(
+            theme.color(theme.palette.textSecondary))
         }
+        Spacer()
+        if model.isScanning(source.id) || model.removing.contains(source.id) {
+          ProgressView()
+            .controlSize(.small)
+            .tint(theme.thumbHover)
+        }
+        badge(of: source)
+      } else {
+        Text("Duplicates").font(.system(size: 13.5))
+        Spacer()
       }
-      .padding(.horizontal, 11)
-      .padding(.vertical, 9)
-      .background(pillBackground)
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .padding(.vertical, 9)
+    .background(pillBackground)
+    .contentShape(Rectangle())
     .onHover { hovering in isHovering = hovering }
   }
 
