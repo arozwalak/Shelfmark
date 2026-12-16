@@ -29,10 +29,8 @@ struct BlueprintScrollbar: View {
 
   /// The width of the track and the thumb, in points.
   private static let barWidth = 6.0
-  /// The width of one grip strip around the thumb, in points.
-  private static let gripWidth = 16.0
-  /// The extra grip height above and below the thumb, in points.
-  private static let gripHeightMargin = 6.0
+  /// The full width of the strip that the bar occupies, track plus grab reach.
+  static let stripWidth = 16.0
   /// The viewport margin that absorbs rounding before the bar hides.
   private static let fitsMargin = 0.5
 
@@ -42,10 +40,13 @@ struct BlueprintScrollbar: View {
       if isScrollable {
         ZStack(alignment: .topTrailing) {
           trackShape(height: track)
-          thumbShape(height: thumbHeight(track: track))
-            .offset(y: thumbOffset(track: track))
-          thumbGrip(track: track)
+            // The track is decoration only. A click in it reaches the rows again.
+            .allowsHitTesting(false)
+          thumb(track: track)
         }
+        // GeometryReader places its child top-leading. This frame pins the
+        // bar to the trailing edge.
+        .frame(maxWidth: .infinity, alignment: .trailing)
       }
     }
   }
@@ -62,24 +63,13 @@ struct BlueprintScrollbar: View {
       .frame(width: Self.barWidth, height: height)
   }
 
-  /// The thumb capsule. The hover and drag states brighten its token color.
-  private func thumbShape(height: Double) -> some View {
+  /// The thumb capsule. Only the thumb is grabbable and hoverable.
+  private func thumb(track: Double) -> some View {
     Capsule()
       .fill(isHovering || isDragging ? theme.thumbHover : theme.thumb)
-      .frame(width: Self.barWidth, height: max(0, height))
-  }
-
-  /// The invisible grip that catches the hover and the drag. It stays fully
-  /// inside the track, with a small reach above and below the thumb.
-  private func thumbGrip(track: Double) -> some View {
-    let height = thumbHeight(track: track)
-    let offset = thumbOffset(track: track)
-    let top = max(0, offset - Self.gripHeightMargin)
-    let bottom = min(offset + height + Self.gripHeightMargin, track)
-    return Color.clear
-      .frame(width: Self.gripWidth, height: max(0, bottom - top))
-      .offset(y: top)
-      .contentShape(Rectangle())
+      .frame(width: Self.barWidth, height: max(0, thumbHeight(track: track)))
+      .offset(y: thumbOffset(track: track))
+      .contentShape(ThumbHitShape(reach: Self.stripWidth - Self.barWidth))
       .onHover { hovering in isHovering = hovering }
       .gesture(dragGesture(track: track))
   }
@@ -121,6 +111,19 @@ struct BlueprintScrollbar: View {
   }
 }
 
+/// The grab shape of the thumb. The reach extends inward from the bar, so
+/// the hit area stays inside the trailing strip and hugs the thumb.
+private struct ThumbHitShape: Shape {
+  /// The inward reach from the bar edge, in points.
+  var reach: CGFloat
+
+  func path(in rect: CGRect) -> Path {
+    Path(CGRect(
+      x: rect.minX - reach, y: rect.minY,
+      width: rect.width + reach, height: rect.height))
+  }
+}
+
 /// Attaches the blueprint scrollbar to one scrollable view.
 private struct BlueprintScrollbarModifier: ViewModifier {
   @State private var position = ScrollPosition()
@@ -128,6 +131,9 @@ private struct BlueprintScrollbarModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      // The trailing strip is scrollbar territory. The margin keeps the rows
+      // clear of it, so the thumb never draws over content.
+      .contentMargins(.trailing, BlueprintScrollbar.stripWidth, for: .scrollContent)
       .scrollPosition($position)
       .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
         ScrollMetrics(
