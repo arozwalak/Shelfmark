@@ -7,6 +7,8 @@ struct BrowserView: View {
   let model: AppModel
   let quickLook: QuickLookPanel
 
+  @Environment(\.theme) private var theme
+
   var body: some View {
     if let source = model.selectedSource {
       VStack(spacing: 0) {
@@ -32,12 +34,16 @@ struct BrowserView: View {
           }
         }
       }
+      .background(BlueprintBackground())
       .navigationTitle(source.name)
-      .navigationSubtitle(model.roots[source.id]?.path ?? "Offline")
+      .navigationSubtitle(
+        Text(model.roots[source.id]?.path ?? "Offline")
+          .foregroundStyle(theme.color(theme.palette.textSecondary)))
     } else {
       ContentUnavailableView(
         "No Source Selected", systemImage: "sidebar.left",
         description: Text("Add a disk, a network share or a folder, then scan it."))
+        .background(BlueprintBackground())
     }
   }
 }
@@ -143,6 +149,12 @@ private struct FolderOutline: View {
   @State private var selection: Int64?
   @State private var hit: SearchHit?
 
+  /// The stored width of the inspector panel. The grip clamps the stored value.
+  @AppStorage(PanelWidths.inspectorKey) private var inspectorWidth =
+    Double(PanelWidths.inspectorDefault)
+
+  @Environment(\.theme) private var theme
+
   init(model: AppModel, source: Source, quickLook: QuickLookPanel) {
     self.model = model
     self.source = source
@@ -151,12 +163,30 @@ private struct FolderOutline: View {
   }
 
   var body: some View {
+    HStack(spacing: 0) {
+      listColumn
+      PanelGrip(
+        width: inspectorWidthBinding,
+        min: PanelWidths.inspectorMin,
+        max: PanelWidths.inspectorMax,
+        default: PanelWidths.inspectorDefault,
+        direction: .trailing)
+      inspectorColumn
+    }
+  }
+
+  /// The folder tree. The permanent inspector sits right of it.
+  @ViewBuilder
+  private var listColumn: some View {
     List(selection: $selection) {
       ForEach(tree.outline?.rows ?? []) { row in
-        EntryRow(row: row) { tree.toggle(row) }
+        EntryRow(row: row, isHighlighted: selection == row.id) { tree.toggle(row) }
           .tag(row.id)
+          .treeRowInsets()
       }
     }
+    .tint(theme.thumb)
+    .scrollContentBackground(.hidden)
     .overlay {
       if tree.didFail {
         ContentUnavailableView("Cannot Read the Catalog", systemImage: "exclamationmark.triangle")
@@ -186,12 +216,23 @@ private struct FolderOutline: View {
       arrow(expand: false)
       return .handled
     }
-    .inspector(isPresented: Binding(
-      get: { hit != nil }, set: { if !$0 { hit = nil; selection = nil } }
-    )) {
-      InspectorView(model: model, hit: hit)
-        .inspectorColumnWidth(min: 240, ideal: 300)
-    }
+  }
+
+  /// The permanent details column. It shows "No Selection" when no row is selected.
+  ///
+  /// The stored width is the read source. The grip writes it, so the panel follows
+  /// each drag change and the width persists live.
+  private var inspectorColumn: some View {
+    InspectorView(model: model, hit: hit)
+      .frame(width: CGFloat(inspectorWidth))
+      .background(theme.panel.opacity(0.35))
+  }
+
+  /// Bridges the stored Double width to the CGFloat binding that the grip drives.
+  private var inspectorWidthBinding: Binding<CGFloat> {
+    Binding(
+      get: { CGFloat(inspectorWidth) },
+      set: { inspectorWidth = Double($0) })
   }
 
   /// Opens Quick Look for the selected row. A selection with nothing to show does nothing.
@@ -241,10 +282,15 @@ private struct FolderOutline: View {
 
 /// One row of the outline.
 ///
-/// The body must always be one view. If not, `List` makes the body of each row at once.
+/// The body must always be one view. If not, `List` makes the body of each row
+/// at once. The pill draws inside the same body, so the row stays one view.
 private struct EntryRow: View {
   let row: OutlineRows.Row
+  let isHighlighted: Bool
   let toggle: () -> Void
+
+  @Environment(\.theme) private var theme
+  @State private var isHovering = false
 
   private var entry: Entry { row.entry }
 
@@ -276,5 +322,34 @@ private struct EntryRow: View {
         .frame(width: 90, alignment: .trailing)
     }
     .padding(.leading, CGFloat(row.depth) * 16)
+    .padding(.vertical, 4)
+    .background(pillBackground)
+    .contentShape(Rectangle())
+    .onHover { hovering in isHovering = isHighlighted ? false : hovering }
+  }
+
+  /// The pill fill. The selected row gets the selection wash and the border.
+  @ViewBuilder
+  private var pillBackground: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.radiusRow)
+    if isHighlighted {
+      shape.fill(theme.selection)
+      shape.strokeBorder(theme.panelBorder)
+    } else if isHovering {
+      // The unselected pill brightens on hover. It stays clear when idle.
+      shape.fill(theme.panel.opacity(0.35))
+      shape.strokeBorder(theme.panelBorder.opacity(0.4))
+    } else {
+      shape.fill(Color.clear)
+    }
+  }
+}
+
+/// Keeps one row clear and gives it the pill spacing over the blueprint grid.
+private extension View {
+  func treeRowInsets() -> some View {
+    listRowInsets(EdgeInsets(top: 2, leading: 11, bottom: 2, trailing: 11))
+      .listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
   }
 }
