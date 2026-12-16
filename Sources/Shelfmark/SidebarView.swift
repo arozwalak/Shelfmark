@@ -339,6 +339,13 @@ private struct ExcludeEditorView: View {
       Text("Excluded Folders")
         .font(.headline)
         .foregroundStyle(theme.text)
+      Text(
+        "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. A line with `*` or `?` is a wildcard: `.*` skips hidden items, `*.tmp` skips those extensions, and a leading `/` anchors the pattern at the source root. The next scan uses the list."
+      ).font(.caption).foregroundStyle(theme.textSecondary)
+      TextEditor(text: $excludesText)
+        .font(.body.monospaced())
+        .scrollContentBackground(.hidden)
+        .frame(minHeight: 120)
       Toggle(
         "Skip Hidden Items",
         isOn: Binding(
@@ -349,9 +356,6 @@ private struct ExcludeEditorView: View {
             copy.skipHidden = hidden
             model.update(copy)
           }))
-      Text(
-        "One exclude per line. A line is a folder name at any depth, or a path from the source root that starts with “/”. A line with `*` or `?` is a wildcard: `.*` skips hidden items, `*.tmp` skips those extensions, and a leading `/` anchors the pattern at the source root. The next scan uses the list."
-      ).font(.caption).foregroundStyle(theme.textSecondary)
       HStack {
         Button("Save Excludes") { save() }
           .disabled(!excludesChanged)
