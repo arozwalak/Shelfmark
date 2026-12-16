@@ -187,6 +187,8 @@ private struct FolderOutline: View {
     }
     .tint(theme.thumb)
     .scrollContentBackground(.hidden)
+    .scrollIndicators(.hidden)
+    .blueprintScrollbar()
     .overlay {
       if tree.didFail {
         ContentUnavailableView("Cannot Read the Catalog", systemImage: "exclamationmark.triangle")

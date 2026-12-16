@@ -75,6 +75,8 @@ private struct GroupsArea: View {
           Button("Load More") { duplicates.loadMore(through: model) }
         }
       }
+      .scrollIndicators(.hidden)
+      .blueprintScrollbar()
     }
   }
 }

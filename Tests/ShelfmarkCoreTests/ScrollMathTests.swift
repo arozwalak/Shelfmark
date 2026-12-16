@@ -42,4 +42,13 @@ struct ScrollMathTests {
     #expect(offsetForThumb(-0.5, m, trackLength: 400) == 0)
     #expect(offsetForThumb(1.5, m, trackLength: 400) == 800)
   }
+
+  /// A track smaller than the 24-point floor pins the thumb at the track start.
+  /// The span can exceed the track, so the view clamps the thumb height to the track.
+  @Test func pinsThumbWhenTrackIsSmallerThanTheFloor() {
+    let m = ScrollMetrics(viewport: 200, content: 1000, offset: 500)
+    let span = thumbSpan(m, trackLength: 20)
+    #expect(span.lowerBound == 0)
+    #expect(span.upperBound == 24)
+  }
 }
