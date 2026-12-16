@@ -7,18 +7,47 @@ struct SearchView: View {
   @Bindable var search: SearchModel
   let quickLook: QuickLookPanel
 
+  /// The stored width of the inspector panel. The grip clamps the stored value.
+  @AppStorage(PanelWidths.inspectorKey) private var inspectorWidth =
+    Double(PanelWidths.inspectorDefault)
+
+  @Environment(\.theme) private var theme
+
   var body: some View {
     VStack(spacing: 0) {
       FilterBar(model: model, search: search)
       Divider()
       HStack(spacing: 0) {
         ResultsArea(model: model, search: search, quickLook: quickLook)
-        Divider()
-        InspectorView(model: model, hit: search.selectedHit)
-          .frame(minWidth: 240, maxWidth: 320)
+        PanelGrip(
+          width: inspectorWidthBinding,
+          min: PanelWidths.inspectorMin,
+          max: PanelWidths.inspectorMax,
+          default: PanelWidths.inspectorDefault,
+          direction: .trailing)
+        inspectorColumn
       }
     }
+    // One backdrop spans the whole screen. A second layer would draw the grid twice.
+    .background(BlueprintBackground())
     .navigationTitle("Search")
+  }
+
+  /// The permanent details column. It shows "No Selection" when no result is selected.
+  ///
+  /// The stored width is the read source. The grip writes it, so the panel follows
+  /// each drag change and the width persists live.
+  private var inspectorColumn: some View {
+    InspectorView(model: model, hit: search.selectedHit)
+      .frame(width: CGFloat(inspectorWidth))
+      .background(theme.panel.opacity(0.35))
+  }
+
+  /// Bridges the stored Double width to the CGFloat binding that the grip drives.
+  private var inspectorWidthBinding: Binding<CGFloat> {
+    Binding(
+      get: { CGFloat(inspectorWidth) },
+      set: { inspectorWidth = Double($0) })
   }
 }
 
@@ -229,22 +258,27 @@ private struct FilterBar: View {
   @Bindable var search: SearchModel
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("Search names", text: $search.text, prompt: Text("Search names"))
+    VStack(alignment: .leading, spacing: Theme.spacingM) {
+      HStack(spacing: Theme.spacingM) {
+        FilterPill {
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          TextField("Search names", text: $search.text, prompt: Text("Search names"))
+        }
         Picker("Show", selection: $search.kind) {
           Text("All").tag(EntryKind.any)
           Text("Files").tag(EntryKind.files)
           Text("Folders").tag(EntryKind.folders)
         }
         .pickerStyle(.segmented)
+        .filterChrome()
       }
-      HStack(spacing: 8) {
-        TextField(
-          "Extensions", text: $search.extensionsText,
-          prompt: Text("Extensions, for example jpg png"))
-        .frame(maxWidth: 200)
+      HStack(spacing: Theme.spacingM) {
+        FilterPill {
+          TextField(
+            "Extensions", text: $search.extensionsText,
+            prompt: Text("Extensions, for example jpg png"))
+          .frame(maxWidth: 200)
+        }
         SizeField(label: "Min", text: $search.minSizeText, unit: $search.minUnit)
         SizeField(label: "Max", text: $search.maxSizeText, unit: $search.maxUnit)
         TypeMenu(types: $search.typeGroups)
@@ -252,9 +286,50 @@ private struct FilterBar: View {
         Spacer()
       }
     }
-    .textFieldStyle(.roundedBorder)
-    .padding(8)
+    .textFieldStyle(.plain)
+    .padding(Theme.spacingM)
     .onChange(of: search.filters) { search.request(through: model) }
+  }
+}
+
+/// The chrome of one filter pill: panel tint, hairline border, and the row radius.
+///
+/// The tint is translucent, so the blueprint grid shows through the pill.
+private struct FilterChrome: ViewModifier {
+  @Environment(\.theme) private var theme
+
+  func body(content: Content) -> some View {
+    content
+      .background(
+        RoundedRectangle(cornerRadius: Theme.radiusRow)
+          .fill(theme.panel.opacity(0.35)))
+      .overlay(
+        RoundedRectangle(cornerRadius: Theme.radiusRow)
+          .strokeBorder(theme.panelBorder.opacity(0.5)))
+  }
+}
+
+private extension View {
+  func filterChrome() -> some View {
+    modifier(FilterChrome())
+  }
+}
+
+/// One pill container of the filter bar. The side padding is 11 pt. The top and bottom padding is 6 pt.
+private struct FilterPill<Content: View>: View {
+  var content: Content
+
+  init(@ViewBuilder content: () -> Content) {
+    self.content = content()
+  }
+
+  var body: some View {
+    HStack(spacing: Theme.spacingS) {
+      content
+    }
+    .padding(.horizontal, 11)
+    .padding(.vertical, 6)
+    .filterChrome()
   }
 }
 
@@ -265,7 +340,7 @@ private struct SizeField: View {
   @Binding var unit: SizeUnit
 
   var body: some View {
-    HStack(spacing: 4) {
+    FilterPill {
       Text(label).foregroundStyle(.secondary)
       TextField("Any", text: $text).frame(maxWidth: 64)
       Picker("Unit", selection: $unit) {
@@ -292,7 +367,9 @@ private struct TypeMenu: View {
         Button("Clear") { types = [] }
       }
     } label: {
-      Text(types.isEmpty ? "Type" : "Type: \(types.count)")
+      FilterPill {
+        Text(types.isEmpty ? "Type" : "Type: \(types.count)")
+      }
     }
   }
 
@@ -329,7 +406,9 @@ private struct SourceMenu: View {
         }
       }
     } label: {
-      Text(selection.isEmpty ? "Sources" : "Sources: \(selection.count)")
+      FilterPill {
+        Text(selection.isEmpty ? "Sources" : "Sources: \(selection.count)")
+      }
     }
   }
 
@@ -345,6 +424,8 @@ private struct ResultsArea: View {
   let model: AppModel
   @Bindable var search: SearchModel
   let quickLook: QuickLookPanel
+
+  @Environment(\.theme) private var theme
 
   var body: some View {
     if search.didFail {
@@ -411,6 +492,10 @@ private struct ResultsArea: View {
       quickLook.open(found.items, start: found.start)
       return .handled
     }
+    // The tint keys the native selection highlight to the theme thumb color.
+    .tint(theme.thumb)
+    // The hidden backdrop lets the blueprint grid show through the table rows.
+    .scrollContentBackground(.hidden)
   }
 
   private var footer: some View {
