@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Synchronization
 import Testing
 
@@ -35,8 +36,7 @@ struct ScannerTests {
     #expect(a.size == 3)
   }
 
-  /// The scan passes the source switch for hidden files to the walker. The placeholder
-  /// from Task 2 keeps the switch; Task 3 stores it on `Source`.
+  /// The scan passes the stored switch of the source to the walker.
   @Test func scannerPassesSkipHiddenToTheWalker() throws {
     let world = try World(excludes: [])
     defer { world.remove() }
@@ -45,14 +45,61 @@ struct ScannerTests {
       captured.withLock { $0 = skipHidden }
     }
 
-    defer { Source.scanSkipHidden.withLock { $0 = nil } }
-    Source.scanSkipHidden.withLock { $0 = true }
-    try world.scan(walker)
+    try world.scan(walker, skipHidden: true)
     #expect(captured.withLock { $0 } == true)
 
-    Source.scanSkipHidden.withLock { $0 = nil }
     try world.scan(walker)
     #expect(captured.withLock { $0 } == false)
+  }
+
+  /// The rescan deletes the rows of a dot folder that `skipHidden` prunes, and the
+  /// other behavior of the scan does not change.
+  @Test func rescanWithSkipHiddenRemovesDotFoldersOnly() throws {
+    let world = try World(excludes: [])
+    defer { world.remove() }
+    try world.scan(
+      FakeWalker { _, _, skipHidden, visit in
+        #expect(!skipHidden)
+        try visit(file("top", 1))
+        try visit(dir(".dot"))
+        try visit(file(".dot/hidden", 2))
+        try visit(dir("a"))
+        try visit(file("a/kept", 3))
+      },
+      enrichers: [FingerprintStub(), PreviewKeyStub()])
+
+    var hidden = world.source
+    hidden.skipHidden = true
+    // The app saves the switch and rescans with the saved source value.
+    try world.catalog.update(hidden)
+
+    let report = try world.scan(
+      FakeWalker { _, _, skipHidden, visit in
+        #expect(skipHidden)
+        try visit(file("top", 1))
+        try visit(dir("a"))
+        try visit(.unreadable("a"))
+      },
+      skipHidden: true,
+      enrichers: [FingerprintStub(), PreviewKeyStub()])
+
+    #expect(report.files == 1)
+    #expect(report.folders == 1)
+    #expect(report.bytes == 1)
+    #expect(report.unreadable == ["a"])
+    #expect(try world.rootNames() == ["a", "top"])
+    let root = try world.catalog.children(sourceID: world.source.id, parentID: nil)
+    #expect(root.first { $0.name == "top" }?.size == 1)
+    let a = try #require(root.first { $0.name == "a" })
+    // The carry-over of the unreadable folder keeps the stored data of the old rows.
+    let kept = try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+    #expect(kept.map(\.name) == ["kept"])
+    #expect(kept.first?.size == 3)
+    #expect(kept.first?.fingerprint == Data([9]))
+    #expect(kept.first?.previewKey == "key-1")
+    #expect(a.size == 3)
+    // No row of the dot subtree stays.
+    #expect(try allEntryNames(world.folder) == ["a", "kept", "top"])
   }
 
   @Test func writesInBatchesOf1000() throws {
@@ -446,6 +493,14 @@ private func lastName(_ path: String) -> String {
   String(decoding: path.utf8.split(separator: UInt8(ascii: "/")).last!, as: UTF8.self)
 }
 
+/// Gives the names of every stored entry row, read from the database file.
+private func allEntryNames(_ folder: URL) throws -> [String] {
+  let database = try DatabaseQueue(path: folder.appending(path: "catalog.sqlite").path)
+  return try database.read {
+    try String.fetchAll($0, sql: "SELECT name FROM entry ORDER BY name")
+  }
+}
+
 private struct Broken: Error {}
 
 private struct FakeWalker: FileWalker {
@@ -479,11 +534,13 @@ private struct World {
 
   @discardableResult
   func scan(
-    _ walker: FakeWalker, writer: (any ScanWriter)? = nil,
+    _ walker: FakeWalker, skipHidden: Bool = false, writer: (any ScanWriter)? = nil,
     enrichers: [any EntryEnricher] = [],
     progress: @Sendable (ScanProgress) -> Void = { _ in }
   ) throws -> ScanReport {
-    try SourceScanner(walker: walker, writer: writer ?? catalog, enrichers: enrichers)
+    var source = self.source
+    source.skipHidden = skipHidden
+    return try SourceScanner(walker: walker, writer: writer ?? catalog, enrichers: enrichers)
       .scan(source, root: root, progress: progress)
   }
 

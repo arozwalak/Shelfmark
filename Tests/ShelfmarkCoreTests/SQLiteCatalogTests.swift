@@ -282,6 +282,22 @@ struct SQLiteCatalogTests {
     #expect(try reopened.sources() == [changed])
   }
 
+  @Test func skipHiddenPersistsRoundTrip() throws {
+    let (catalog, folder) = try makeCatalog()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var initial = draft("Disk")
+    initial.skipHidden = true
+    let added = try catalog.addSource(initial)
+    #expect(try catalog.sources() == [added])
+
+    var changed = added
+    changed.skipHidden = false
+    try catalog.update(changed)
+
+    let reopened = try SQLiteCatalog(databaseURL: folder.appending(path: "catalog.sqlite"))
+    #expect(try reopened.sources() == [changed])
+  }
+
   /// The app can hold a `Source` value from before the end of a scan.
   @Test func finishSetsLastScanAndUpdateKeepsIt() throws {
     let (catalog, folder) = try makeCatalog()

@@ -86,6 +86,10 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
         t.column("path", .text).notNull()
       }
     }
+    migrator.registerMigration("v6") { db in
+      // The scan of a source can drop the items whose name starts with a dot.
+      try db.execute(sql: "ALTER TABLE source ADD COLUMN skipHidden INTEGER NOT NULL DEFAULT 0")
+    }
     return migrator
   }
 
@@ -101,12 +105,13 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       try db.execute(
         sql: """
           INSERT INTO source
-            (kind, name, identity, capacity, freeSpace, excludes, previewsEnabled)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+            (kind, name, identity, capacity, freeSpace, excludes, previewsEnabled, skipHidden)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           """,
         arguments: [
           draft.kind.rawValue, draft.name, try Self.json(draft.identity),
           draft.capacity, draft.freeSpace, try Self.json(draft.excludes), draft.previewsEnabled,
+          draft.skipHidden,
         ])
       return Source(id: db.lastInsertedRowID, draft: draft)
     }
@@ -123,13 +128,13 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       try db.execute(
         sql: """
           UPDATE source SET kind = ?, name = ?, identity = ?, capacity = ?, freeSpace = ?,
-            excludes = ?, previewsEnabled = ?
+            excludes = ?, previewsEnabled = ?, skipHidden = ?
           WHERE id = ?
           """,
         arguments: [
           source.kind.rawValue, source.name, try Self.json(source.identity),
           source.capacity, source.freeSpace, try Self.json(source.excludes),
-          source.previewsEnabled, source.id,
+          source.previewsEnabled, source.skipHidden, source.id,
         ])
     }
   }
@@ -148,7 +153,7 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       identity: try value(SourceIdentity.self, json: row["identity"]),
       capacity: row["capacity"], freeSpace: row["freeSpace"],
       excludes: try value([String].self, json: row["excludes"]),
-      previewsEnabled: row["previewsEnabled"])
+      previewsEnabled: row["previewsEnabled"], skipHidden: row["skipHidden"])
     return Source(id: row["id"], draft: draft, lastScan: date(row["lastScan"]))
   }
 

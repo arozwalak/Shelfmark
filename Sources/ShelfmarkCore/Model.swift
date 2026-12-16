@@ -48,6 +48,7 @@ public protocol FileWalker: Sendable {
   /// wildcards `*` and `?`. All other excludes are names at any depth, again with
   /// optional wildcards. A wildcard never spans the `/` of a path.
   /// With `skipHidden`, an item whose name starts with a dot is dropped with its subtree.
+  /// The hidden check runs before the excludes, so an exclude cannot keep a hidden item.
   /// An error from `visit` stops the walk and goes to the caller.
   func walk(
     root: URL, excludes: [String], skipHidden: Bool, visit: (WalkEvent) throws -> Void
@@ -73,11 +74,13 @@ public struct SourceDraft: Sendable {
   public var capacity, freeSpace: Int64?
   public var excludes: [String]
   public var previewsEnabled: Bool
+  /// Tells if the scan drops the items whose name starts with a dot.
+  public var skipHidden: Bool
 
   public init(
     kind: SourceKind, name: String, identity: SourceIdentity,
     capacity: Int64? = nil, freeSpace: Int64? = nil,
-    excludes: [String] = [], previewsEnabled: Bool = true
+    excludes: [String] = [], previewsEnabled: Bool = true, skipHidden: Bool = false
   ) {
     self.kind = kind
     self.name = name
@@ -86,6 +89,7 @@ public struct SourceDraft: Sendable {
     self.freeSpace = freeSpace
     self.excludes = excludes
     self.previewsEnabled = previewsEnabled
+    self.skipHidden = skipHidden
   }
 }
 
@@ -98,6 +102,8 @@ public struct Source: Sendable, Identifiable, Equatable {
   public var capacity, freeSpace: Int64?
   public var excludes: [String]
   public var previewsEnabled: Bool
+  /// Tells if the scan of this source drops the items whose name starts with a dot.
+  public var skipHidden: Bool
   /// The time when the last scan finished.
   public var lastScan: Date?
 
@@ -110,6 +116,7 @@ public struct Source: Sendable, Identifiable, Equatable {
     self.freeSpace = draft.freeSpace
     self.excludes = draft.excludes
     self.previewsEnabled = draft.previewsEnabled
+    self.skipHidden = draft.skipHidden
     self.lastScan = lastScan
   }
 }
