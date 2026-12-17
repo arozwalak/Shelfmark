@@ -23,10 +23,13 @@ Ship Shelfmark on the Mac App Store as a free app: sandboxed, using Artur's icon
 
 ## Constraints
 
-- App Sandbox + `com.apple.security.files.user-selected.read-only` (sources are read-only) + `files.bookmarks.app-scope` (persistent grants). Nothing else unless a named feature demands it and gets a recorded ruling.
-- The app writes nowhere but its data folder and user-chosen locations (previews, move, export already do).
+- App Sandbox + `com.apple.security.files.user-selected.read-write` (sources add read-only by discipline; move/export write) + `com.apple.security.files.bookmarks.app-scope` (persistent grants). These are the recorded ruling of 2026-12-17, amending the earlier read-only-only list: move and export write to user-chosen locations, and that demands read-write.
+- **First sandboxed launch adopts the existing catalog: locate, don't copy.** The app cannot see the old data folder inside its container; the first launch shows "Point at your existing catalog" — the user picks it once, the app stores a security-scoped bookmark for the catalog folder, and the database plus previews stay where they are. No copying, no rescans. The `catalogFolder` UserDefaults key keeps working behind the bookmark.
+- The catalog folder's grant is itself a security-scoped bookmark stored in the app's defaults (joins v7's bookmark work in scope).
 - The catalog stores bookmark data on the `source` row (migration v7). A stale bookmark (disk renamed on the server, permissions change) resolves to nil → the source shows offline/reconnect; a rescan never destroys entries (existing rule).
+- Network sources ship first-class, best-effort: app-scope bookmarks on SMB can fail re-resolve across reboots on some stacks; the Reconnect state covers it, and no live SMB gate blocks the build.
 - `SourceIdentifier` keeps matching by volume UUID/share address — the bookmark only provides the grant, identity still prevents wrong-disk saves.
+- Bundle ID stays `dev.shelfmark.app` (the App Store Connect record registers this exact ID).
 - Store build number convention and version bump happen at submission, not in code (left to the submission task).
 
 ## Approaches
