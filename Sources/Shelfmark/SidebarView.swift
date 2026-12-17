@@ -73,7 +73,7 @@ struct SidebarView: View {
     }
     .fileImporter(isPresented: $isAdding, allowedContentTypes: [.folder]) { result in
       switch result {
-      case .success(let url): model.addSource(url)
+      case .success(let url): model.addSource(fromImported: url)
       case .failure(let error): model.show(error, "Shelfmark cannot add the source")
       }
     }

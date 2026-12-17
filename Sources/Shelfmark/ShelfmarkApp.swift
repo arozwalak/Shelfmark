@@ -87,6 +87,7 @@ private struct StartView: View {
         ]),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
       volumes: SystemVolumeProvider(),
+      scope: SecurityScope(),
       exporter: catalog,
       closer: catalog,
       saveLocation: { url in

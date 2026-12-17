@@ -193,6 +193,7 @@ public protocol SourceRegistry: Sendable {
   func addSource(_ draft: SourceDraft) throws -> Source
   func sources() throws -> [Source]
   /// Saves the settings of a source. It does not change `lastScan`.
+  /// The write replaces the bookmark too: save only a source that you read again.
   func update(_ source: Source) throws
   /// Removes the catalog data of a source. It does not change the source itself.
   func removeSource(_ id: Int64) throws

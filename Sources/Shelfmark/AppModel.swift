@@ -47,6 +47,8 @@ final class AppModel {
   private let identifier: SourceIdentifier
   /// The volumes of this Mac. The move refuses a target on a network volume.
   private let volumes: any VolumeProvider
+  /// Opens and ends the security scopes of the granted folders.
+  private let scope: SecurityScope
   /// Writes a snapshot of the catalog database.
   private let exporter: any CatalogExporter
   /// Ends the use of the catalog before the app quits.
@@ -62,6 +64,7 @@ final class AppModel {
     registry: any SourceRegistry, browser: any CatalogBrowser, search: any CatalogSearch,
     duplicates: any DuplicateReader, hasher: any FullHasher,
     scanner: SourceScanner, identifier: SourceIdentifier, volumes: any VolumeProvider,
+    scope: SecurityScope,
     exporter: any CatalogExporter, closer: any CatalogCloser,
     saveLocation: @escaping @Sendable (URL) -> Void,
     dataFolder: URL, previews: any PreviewStore
@@ -74,6 +77,7 @@ final class AppModel {
     self.scanner = scanner
     self.identifier = identifier
     self.volumes = volumes
+    self.scope = scope
     self.exporter = exporter
     self.closer = closer
     self.saveLocation = saveLocation
@@ -116,10 +120,9 @@ final class AppModel {
       let found = try await background { try registry.sources() }
       guard current == refreshCount else { return }
       sources = found
-      let identifier = identifier
       let connected = try await background {
         var roots: [Int64: URL] = [:]
-        for source in found { roots[source.id] = identifier.connectedRoot(of: source) }
+        for source in found { roots[source.id] = self.sourceRoot(source) }
         return roots
       }
       guard current == refreshCount else { return }
@@ -129,13 +132,28 @@ final class AppModel {
     }
   }
 
-  func addSource(_ url: URL) {
+  /// Adds a source from a folder that the user picked.
+  ///
+  /// The picker grants the folder for one call. The app keeps the folder open
+  /// through its bookmark: `sourceRoot` opens the access again after every
+  /// launch. The scope of the picked folder starts here and stays open for
+  /// the session. A folder that the system denies, or one that cannot give a
+  /// bookmark, becomes an error instead of a source.
+  func addSource(fromImported url: URL) {
     guard refuseBusy("Shelfmark cannot add a source") else { return }
+    guard scope.start(url) else {
+      show(GrantError(), "Shelfmark cannot add “\(url.lastPathComponent)”")
+      return
+    }
     Task {
       do {
         let (registry, identifier) = (registry, identifier)
         let added = try await background {
-          try registry.addSource(try identifier.draft(for: url))
+          // The draft is built before the bookmark: the identity does not read it.
+          var draft = try identifier.draft(for: url)
+          draft.bookmark = try url.bookmarkData(
+            options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+          return try registry.addSource(draft)
         }
         await refresh()
         selectedID = added.id
@@ -143,6 +161,30 @@ final class AppModel {
         show(error, "Shelfmark cannot add “\(url.lastPathComponent)”")
       }
     }
+  }
+
+  /// Gives the folder of one source, with its access open. It gives nil when
+  /// the source is offline.
+  ///
+  /// The bookmark wins: the system resolves it to the folder without a
+  /// mounted-volume match. The identity match finds the unbookmarked sources,
+  /// and the bookmarked sources whose bookmark does not resolve. The scope of
+  /// a resolved bookmark starts here and stays open for the session.
+  nonisolated func sourceRoot(_ source: Source) -> URL? {
+    if let data = source.bookmark {
+      var stale = false
+      let url = try? URL(
+        resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil,
+        bookmarkDataIsStale: &stale)
+      if let url, scope.start(url) {
+        var isFolder: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
+        if exists && isFolder.boolValue { return url }
+        // The system resolved a folder that is not there. The grant is no use.
+        scope.end(url)
+      }
+    }
+    return identifier.connectedRoot(of: source)
   }
 
   /// Removes the catalog data of a source. It does not change the files of the source.
@@ -176,8 +218,7 @@ final class AppModel {
     guard identifier.needsConfirmation(source) else { return start(source, confirmedRoot: nil) }
     Task {
       do {
-        let identifier = identifier
-        let root = try await background { try Self.requireRoot(source, identifier) }
+        let root = try await background { try self.requireRoot(source) }
         pendingScan = PendingScan(source: source, root: root)
       } catch {
         show(error, "Shelfmark cannot scan “\(source.name)”")
@@ -439,11 +480,11 @@ final class AppModel {
     // The stream keeps only the newest value. A slow main thread cannot collect a queue.
     let (updates, continuation) = AsyncStream.makeStream(
       of: ScanProgress.self, bufferingPolicy: .bufferingNewest(1))
-    let (scanner, identifier, dataFolder) = (scanner, identifier, dataFolder)
+    let (scanner, dataFolder) = (scanner, dataFolder)
     // The cancellation of this task goes to the scanner.
     let work = Task.detached(executorPreference: executor) {
       defer { continuation.finish() }
-      let root = try confirmedRoot ?? Self.requireRoot(source, identifier)
+      let root = try confirmedRoot ?? self.requireRoot(source)
       let throttle = Throttle(interval: .milliseconds(250))
       return try scanner.scan(source.excluding(dataFolder, under: root), root: root) {
         if throttle.passes() { continuation.yield($0) }
@@ -520,10 +561,12 @@ final class AppModel {
     try await Task.detached(executorPreference: executor) { try work() }.value
   }
 
-  private nonisolated static func requireRoot(
-    _ source: Source, _ identifier: SourceIdentifier
-  ) throws -> URL {
-    guard let root = identifier.connectedRoot(of: source) else { throw OfflineError() }
+  /// Gives the folder of a source, or an error when it is offline.
+  ///
+  /// The call resolves the same way as `refresh`: the bookmark wins, and the
+  /// identity match is the fallback.
+  private nonisolated func requireRoot(_ source: Source) throws -> URL {
+    guard let root = sourceRoot(source) else { throw OfflineError() }
     return root
   }
 
@@ -531,6 +574,8 @@ final class AppModel {
     switch error {
     case is OfflineError:
       "The source is offline."
+    case is GrantError:
+      "The system did not grant the access to the folder."
     case is BusyError:
       "A scan, a removal, or another catalog change is running. Wait for it to finish."
     case LocationError.notEmpty:
@@ -559,6 +604,9 @@ final class AppModel {
 }
 
 private struct OfflineError: Error {}
+
+/// The system did not grant the access to a folder.
+private struct GrantError: Error {}
 
 /// The app is busy. A scan, a removal, or a catalog change runs.
 private struct BusyError: Error {}
