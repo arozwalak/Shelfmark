@@ -32,7 +32,7 @@ files live in `~/.appstoreconnect/private_keys/`, named by ID only.
 3. Under the app record, App Information: primary category Utilities. Leave the
    secondary category empty. Subtitle: "Disks, indexed and searchable".
 4. Create a Mac App Store provisioning profile:
-   - App Store Connect, Users and Access, Integrations, Profiles, +, and pick
+   - developer.apple.com, Account page → Certificates, IDs and Profiles → Profiles, +, and pick
      the profile type Mac App Store.
    - App ID: dev.shelfmark.app. Distribution certificate: the Apple Distribution
      certificate from step 1 of section 1.
