@@ -17,6 +17,8 @@ struct SidebarView: View {
   @Environment(\.theme) private var theme
   @State private var isAdding = false
   @State private var sourceToRemove: Source?
+  /// The stale source that the reconnect picker serves.
+  @State private var reconnectTarget: Source?
   @State private var showsExcludes = false
   /// The cached size of all preview files. The sidebar loads it once per view.
   @State private var previewTotal: Int64?
@@ -31,7 +33,9 @@ struct SidebarView: View {
       List(selection: selection) {
         Section {
           ForEach(model.sources) { source in
-            SourcePill(model: model, source: source, isSelected: isSelected(source))
+            SourcePill(
+              model: model, source: source, isSelected: isSelected(source),
+              onReconnect: { reconnectTarget = source })
               .tag(SidebarItem.source(source.id))
               .contextMenu { actions(for: source) }
               .pillRowInsets()
@@ -75,6 +79,21 @@ struct SidebarView: View {
       switch result {
       case .success(let url): model.addSource(fromImported: url)
       case .failure(let error): model.show(error, "Shelfmark cannot add the source")
+      }
+    }
+    // The reconnect picker serves the stale source only. It is the same folder
+    // picker that Add Source opens.
+    .fileImporter(
+      isPresented: Binding(
+        get: { reconnectTarget != nil },
+        set: { if !$0 { reconnectTarget = nil } }),
+      allowedContentTypes: [.folder]
+    ) { result in
+      switch result {
+      case .success(let url):
+        if let target = reconnectTarget { model.reconnect(target, fromImported: url) }
+      case .failure(let error):
+        model.show(error, "Shelfmark cannot reconnect the source")
       }
     }
     .confirmationDialog(
@@ -235,6 +254,8 @@ private struct SourcePill: View {
   let model: AppModel
   let source: Source?
   let isSelected: Bool
+  /// Runs when the user opens the reconnect picker for a stale source.
+  var onReconnect: (() -> Void)?
 
   @Environment(\.theme) private var theme
   @State private var isHovering = false
@@ -259,7 +280,17 @@ private struct SourcePill: View {
             .controlSize(.small)
             .tint(theme.thumbHover)
         }
-        badge(of: source)
+        if model.needsGrant(source), let onReconnect {
+          // A stale bookmark is not plain offline: the row offers the re-pick.
+          Button(action: onReconnect) {
+            capsule("Reconnect")
+          }
+          .buttonStyle(.plain)
+          .help("Access was lost. Pick the folder again.")
+          .accessibilityLabel("Reconnect")
+        } else {
+          badge(of: source)
+        }
       } else {
         Text("Duplicates")
           .font(.system(size: 13.5))
@@ -290,14 +321,19 @@ private struct SourcePill: View {
   /// The rounded Online or Offline mark with the thumb tint.
   private func badge(of source: Source) -> some View {
     let connected = model.roots[source.id] != nil
-    return Text(connected ? "Online" : "Offline")
+    return capsule(connected ? "Online" : "Offline")
+      .help(connected ? "Connected" : "Offline")
+      .accessibilityLabel(connected ? "Connected" : "Offline")
+  }
+
+  /// The shared capsule shape of the status marks: the thumb tint at 30 percent.
+  private func capsule(_ text: String) -> some View {
+    Text(text)
       .font(.system(size: 9, weight: .semibold))
       .padding(.horizontal, 5)
       .padding(.vertical, 2)
       .background(Capsule().fill(theme.thumb.opacity(0.30)))
       .foregroundStyle(theme.text)
-      .help(connected ? "Connected" : "Offline")
-      .accessibilityLabel(connected ? "Connected" : "Offline")
   }
 
   private var icon: String {

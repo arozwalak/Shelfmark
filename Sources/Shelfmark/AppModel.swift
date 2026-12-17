@@ -187,6 +187,56 @@ final class AppModel {
     return identifier.connectedRoot(of: source)
   }
 
+  /// Tells if a source lost its access: it has a bookmark, but the bookmark does
+  /// not resolve and no mounted volume matches the identity.
+  ///
+  /// The call reads the connected roots only. `refresh` fills them, so no
+  /// resolution runs here.
+  func needsGrant(_ source: Source) -> Bool {
+    source.bookmark != nil && roots[source.id] == nil
+  }
+
+  /// Replaces the failed bookmark of one source with a new one from a picked folder.
+  ///
+  /// The picked folder must still match the identity of the source: a pick of a
+  /// different volume or subpath shows an error and changes no data. A match
+  /// saves the bookmark of the pick and keeps its scope open for the session.
+  /// Nothing else changes, and no scan starts.
+  func reconnect(_ source: Source, fromImported url: URL) {
+    guard refuseBusy("Shelfmark cannot reconnect “\(source.name)”") else { return }
+    // The picker grants the folder for this pick. The scope starts here so the
+    // identity check can read the folder. A match keeps the scope open for the
+    // session: `sourceRoot` reopens it after each launch.
+    guard scope.start(url) else {
+      show(GrantError(), "Shelfmark cannot reconnect “\(source.name)”")
+      return
+    }
+    Task {
+      do {
+        let (registry, identifier) = (registry, identifier)
+        try await background {
+          // The draft is read only for its identity. The reconnect saves the
+          // bookmark alone: the other fields of the source stay as they are.
+          guard try identifier.draft(for: url).identity == source.identity else {
+            throw ReconnectError(name: source.name)
+          }
+          let blob = try url.bookmarkData(
+            options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+          try registry.setBookmark(blob, sourceID: source.id)
+        }
+      } catch {
+        // The grant is a session one only after the bookmark is saved. A failed
+        // pick leaves no bookmark: the scope of the pick must not stay open.
+        scope.end(url)
+        switch error {
+        case let mismatch as ReconnectError: show(mismatch, "Shelfmark cannot reconnect")
+        default: show(error, "Shelfmark cannot reconnect “\(source.name)”")
+        }
+      }
+      await refresh()
+    }
+  }
+
   /// Removes the catalog data of a source. It does not change the files of the source.
   func removeSource(_ source: Source) {
     guard refuseBusy("Shelfmark cannot remove “\(source.name)”") else { return }
@@ -596,6 +646,8 @@ final class AppModel {
       "No mounted volume contains the folder."
     case SourceIdentifierError.volumeChanged:
       "The disk to scan is not the disk that Shelfmark showed. Shelfmark stopped the scan."
+    case let mismatch as ReconnectError:
+      "This folder is not “\(mismatch.name).”"
     default:
       // This text includes the data of database errors.
       String(describing: error)
@@ -607,6 +659,11 @@ private struct OfflineError: Error {}
 
 /// The system did not grant the access to a folder.
 private struct GrantError: Error {}
+
+/// The picked folder does not match the identity of the stale source.
+private struct ReconnectError: Error {
+  let name: String
+}
 
 /// The app is busy. A scan, a removal, or a catalog change runs.
 private struct BusyError: Error {}
