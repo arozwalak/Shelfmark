@@ -54,22 +54,25 @@ PLIST
 
 # Pick the signing identity. An ad hoc signature changes with each build, and
 # macOS then removes the stored Full Disk Access permission from the app.
+identities="$(security find-identity -v -p codesigning)"
 if [[ "$appstore" == 1 ]]; then
   # The store upload needs the Apple Distribution identity.
-  identity="$(security find-identity -v -p codesigning | awk '/"Apple Distribution/ { print $2; exit }')"
+  pattern="Apple Distribution"
 else
-  identity="$(security find-identity -v -p codesigning | awk '/"Apple Development/ { print $2; exit }')"
+  pattern="Apple Development"
 fi
+identity="$(awk -v p="$pattern" '$0 ~ p { print $2; exit }' <<<"$identities")"
+identity_name="$(awk -F'"' -v p="$pattern" '$0 ~ p { print $2; exit }' <<<"$identities")"
 
 # Sign with the entitlements on every path: the sandbox is the one build (Route A).
 if [[ -n "$identity" ]] && codesign --force --entitlements "$entitlements" --sign "$identity" "$app"; then
-  echo "Signed with the identity $identity and the sandbox entitlements."
+  echo "Signed with $identity_name and the sandbox entitlements."
 else
   codesign --force --entitlements "$entitlements" --sign - "$app"
   echo "Signed ad hoc with the sandbox entitlements."
 fi
 
-if [[ "$appstore" == 1 && -z "$(security find-identity -v -p codesigning 2>/dev/null | grep 'Apple Distribution')" ]]; then
+if [[ "$appstore" == 1 && -z "$identity" ]]; then
   echo "Warning: no Apple Distribution identity on this Mac. Create one in Xcode before the store upload." >&2
 fi
 

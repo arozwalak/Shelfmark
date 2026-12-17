@@ -8,9 +8,12 @@ files live in `~/.appstoreconnect/private_keys/`, named by ID only.
 
 1. Join the Apple Developer Program at developer.apple.com, if not done yet.
 2. Open Xcode, Settings, Accounts. Select the account, then Manage Certificates,
-   then + and pick Apple Distribution. The store upload needs this certificate;
-   Apple Development alone is not accepted by the upload.
-3. Create an App Store Connect API key with App Manager rights:
+   then + and pick Apple Distribution. The store upload needs this certificate to
+   sign the app; Apple Development alone is not accepted by the upload.
+3. Also make sure a Mac Installer Distribution certificate exists (Xcode creates it
+   under Manage Certificates when asked, or create it in the developer portal).
+   The `productbuild` step needs it to sign the installer package.
+4. Create an App Store Connect API key with App Manager rights:
    App Store Connect, Users and Access, Integrations, App Store Connect API, +.
    Download the `.p8` file once and move it to
    `~/.appstoreconnect/private_keys/AuthKey_<KEYID>.p8`.
@@ -28,6 +31,14 @@ files live in `~/.appstoreconnect/private_keys/`, named by ID only.
    - SKU: shelfmark-1
 3. Under the app record, App Information: primary category Utilities. Leave the
    secondary category empty. Subtitle: "Disks, indexed and searchable".
+4. Create a Mac App Store provisioning profile:
+   - App Store Connect, Users and Access, Integrations, Profiles, +, and pick
+     the profile type Mac App Store.
+   - App ID: dev.shelfmark.app. Distribution certificate: the Apple Distribution
+     certificate from step 1 of section 1.
+   - Generate, download the `.provisionprofile` file, and keep it out of the
+     repository. The archive embeds it at `Contents/embedded.provisionprofile`
+     (step 3 of section 5).
 
 ## 3. Check the icon pipeline
 
@@ -58,22 +69,44 @@ platform macOS.
    `CFBundleShortVersionString` is the marketing version (for example 1.0);
    `CFBundleVersion` is the build number, which must rise with every upload.
    The rest of the script stays as it is.
-2. Build and sign:
+2. Build and sign the app:
    `Scripts/build-app.sh --appstore`
    Check the three sandbox entitlements:
    `codesign -d --entitlements :- build/Shelfmark.app`
-   The script fails over to ad hoc signing when no Apple Distribution certificate
-   exists, so read its output and stop if it says anything but Apple Distribution.
-3. Zip the bundle:
-   `ditto -c -k --keepParent build/Shelfmark.app Shelfmark.zip`
-4. Validate, then upload (key ID and issuer ID from step 1):
+   Read the script's output line. It names the signing identity. The store path
+   needs "Apple Distribution". Stop and fix the certificate when the line says
+   anything else, such as "ad hoc".
+3. Embed the provisioning profile inside the bundle:
    ```
-   xcrun altool --validate-app -f Shelfmark.zip \
-     --apiKey <KEYID> --apiIssuer <ISSUERID> --platform osx
-   xcrun altool --upload-app -f Shelfmark.zip \
-     --apiKey <KEYID> --apiIssuer <ISSUERID> --platform osx
+   cp <path>/Shelfmark_MAS.provisionprofile \
+      build/Shelfmark.app/Contents/embedded.provisionprofile
    ```
-5. Wait for the processing email, then pick the build in the record's Build section.
+4. Package the app as the installer package. App Store delivery is a signed .pkg,
+   not a zip of the .app:
+   ```
+   xcrun productbuild \
+     --sign "3rd Party Mac Installer: <name>" \
+     build/Shelfmark.app Shelfmark.pkg
+   ```
+   The sign name is the Mac Installer Distribution certificate exactly as
+   `security find-identity -v -p codesigning` lists it. Add `--product
+   <plist>` only to override installer metadata; the plain form is enough here.
+5. Validate, then upload the package (key ID and issuer ID from step 1):
+   ```
+   xcrun altool --validate-app -f Shelfmark.pkg -t macos \
+     --apiKey <KEYID> --apiIssuer <ISSUERID>
+   xcrun altool --upload-app -f Shelfmark.pkg -t macos \
+     --apiKey <KEYID> --apiIssuer <ISSUERID>
+   ```
+6. Fallback uploaders, in this order:
+   - Xcode Organizer: open the package's project in Xcode (File, Open, and pick
+     `Package.swift`; a project file created for submissions works too), then
+     Product, Archive, and use the Distribute App flow with macOS App Store. Pick
+     this when altool rejects the entitlements and you want Xcode to drive the
+     ceremony.
+   - Transporter.app (Mac App Store): drag the validated `Shelfmark.pkg` in and
+     press Deliver. Use it when altool fights the API key, not to skip validation.
+7. Wait for the processing email, then pick the build in the record's Build section.
 
 ## 6. Metadata and privacy
 
