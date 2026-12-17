@@ -313,6 +313,63 @@ struct SQLiteCatalogTests {
     #expect(try catalog.sources().first?.lastScan == lastScan)
   }
 
+  @Test func bookmarkRoundTripsThroughAddSourceAndRead() throws {
+    let (catalog, folder) = try makeCatalog()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var initial = draft("Disk")
+    initial.bookmark = Data([1, 2, 3])
+    let added = try catalog.addSource(initial)
+    #expect(try catalog.sources() == [added])
+    #expect(try catalog.bookmark(ofSource: added.id) == Data([1, 2, 3]))
+
+    let reopened = try SQLiteCatalog(databaseURL: folder.appending(path: "catalog.sqlite"))
+    #expect(try reopened.sources() == [added])
+    #expect(try reopened.bookmark(ofSource: added.id) == Data([1, 2, 3]))
+
+    let plain = try reopened.addSource(draft("Plain"))
+    #expect(try reopened.bookmark(ofSource: plain.id) == nil)
+    #expect(try reopened.bookmark(ofSource: plain.id + 1) == nil)
+  }
+
+  @Test func setBookmarkUpdatesOnlyTheBookmarkColumn() throws {
+    let (catalog, folder) = try makeCatalog()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = try catalog.addSource(draft("Disk"))
+    try scan(catalog, source, [file("f", 1)])
+    let lastScan = try #require(try catalog.sources().first?.lastScan)
+
+    try catalog.setBookmark(Data([9]), sourceID: source.id)
+    #expect(try catalog.bookmark(ofSource: source.id) == Data([9]))
+    #expect(try catalog.sources().first?.lastScan == lastScan)
+    #expect(try rootNames(catalog, source) == ["f"])
+
+    try catalog.setBookmark(nil, sourceID: source.id)
+    #expect(try catalog.bookmark(ofSource: source.id) == nil)
+    #expect(try catalog.sources().first?.lastScan == lastScan)
+  }
+
+  @Test func updateCarriesTheBookmark() throws {
+    let (catalog, folder) = try makeCatalog()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var initial = draft("Disk")
+    initial.bookmark = Data([5])
+    var source = try catalog.addSource(initial)
+    #expect(try catalog.bookmark(ofSource: source.id) == Data([5]))
+
+    source.name = "Renamed"
+    try catalog.update(source)
+    #expect(try catalog.bookmark(ofSource: source.id) == Data([5]))
+
+    source.name = "Renamed again"
+    try catalog.update(source)
+    #expect(try catalog.sources() == [source])
+
+    var without = source
+    without.bookmark = nil
+    try catalog.update(without)
+    #expect(try catalog.bookmark(ofSource: source.id) == nil)
+  }
+
   // MARK: - Helpers
 
   private func key(_ name: String) -> Data {
