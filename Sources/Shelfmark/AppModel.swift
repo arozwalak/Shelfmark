@@ -19,6 +19,9 @@ final class AppModel {
   private(set) var sources: [Source] = []
   /// The folders of the connected sources. A source that is not here is offline.
   private(set) var roots: [Int64: URL] = [:]
+  /// The sources whose access the app lost on a mounted volume. `refresh`
+  /// fills this with the roots. Only these sources offer the reconnect.
+  private(set) var grantLost: Set<Int64> = []
   private(set) var progress: [Int64: ScanProgress] = [:]
   /// The results of the scans that finished after the app started.
   private(set) var reports: [Int64: ScanReport] = [:]
@@ -109,6 +112,25 @@ final class AppModel {
     errors.append("\(action): \(Self.message(error))")
   }
 
+  /// Opens the security scope of a folder or a file that a view picked.
+  ///
+  /// A pick gives the access grant for one call. The model of the action ends
+  /// the scope again: the export and the move end theirs, and a pick that no
+  /// action consumed ends its scope at once.
+  @discardableResult
+  func beginScope(at url: URL, action: String) -> Bool {
+    guard scope.start(url) else {
+      show(GrantError(), action)
+      return false
+    }
+    return true
+  }
+
+  /// Ends one security scope that `beginScope` opened at `url`.
+  func endScope(at url: URL) {
+    scope.end(url)
+  }
+
   /// Reads the sources again and finds which of them are connected.
   func refresh() async {
     // The catalog is closed after a move. The app only waits for the quit.
@@ -120,13 +142,20 @@ final class AppModel {
       let found = try await background { try registry.sources() }
       guard current == refreshCount else { return }
       sources = found
-      let connected = try await background {
+      // The resolution of the source folders runs away from the main thread.
+      // It reads the volumes and it mounts nothing.
+      let connected = try await background { () -> ([Int64: URL], Set<Int64>) in
         var roots: [Int64: URL] = [:]
-        for source in found { roots[source.id] = self.sourceRoot(source) }
-        return roots
+        var lost: Set<Int64> = []
+        for source in found {
+          let state = self.sourceState(of: source)
+          roots[source.id] = state.root
+          if state.root == nil, state.accessLost { lost.insert(source.id) }
+        }
+        return (roots, lost)
       }
       guard current == refreshCount else { return }
-      roots = connected
+      (roots, grantLost) = connected
     } catch {
       show(error, "Shelfmark cannot read the catalog")
     }
@@ -135,7 +164,7 @@ final class AppModel {
   /// Adds a source from a folder that the user picked.
   ///
   /// The picker grants the folder for one call. The app keeps the folder open
-  /// through its bookmark: `sourceRoot` opens the access again after every
+  /// through its bookmark: `sourceState` opens the access again after every
   /// launch. The scope of the picked folder starts here and stays open for
   /// the session. A folder that the system denies, or one that cannot give a
   /// bookmark, becomes an error instead of a source.
@@ -163,39 +192,61 @@ final class AppModel {
     }
   }
 
-  /// Gives the folder of one source, with its access open. It gives nil when
-  /// the source is offline.
+  /// Gives the folder of one source and the state of its access. The root is
+  /// nil when the source is offline. The access is lost when the volume is
+  /// mounted but the app cannot use the folder. Only a lost access makes the
+  /// reconnect button appear; a plain offline source is just offline.
   ///
   /// The bookmark wins: the system resolves it to the folder without a
   /// mounted-volume match. The identity match finds the unbookmarked sources,
   /// and the bookmarked sources whose bookmark does not resolve. The scope of
   /// a resolved bookmark starts here and stays open for the session.
-  nonisolated func sourceRoot(_ source: Source) -> URL? {
+  ///
+  /// The resolution never mounts a volume. The option `.withoutMounting` ends
+  /// the resolve attempt when the volume of the folder is not mounted. An
+  /// unplugged disk stays offline, and no scan of the app mounts it again.
+  nonisolated func sourceState(of source: Source) -> (root: URL?, accessLost: Bool) {
     if let data = source.bookmark {
       var stale = false
       let url = try? URL(
-        resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil,
-        bookmarkDataIsStale: &stale)
-      if let url, scope.start(url) {
-        var isFolder: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
-        if exists && isFolder.boolValue { return url }
-        // The system resolved a folder that is not there. The grant is no use.
-        scope.end(url)
+        resolvingBookmarkData: data, options: [.withSecurityScope, .withoutMounting],
+        relativeTo: nil, bookmarkDataIsStale: &stale)
+      if let url {
+        if scope.start(url) {
+          var isFolder: ObjCBool = false
+          let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
+          if exists && isFolder.boolValue { return (url, false) }
+          // The system resolved a folder that is not there. The grant is no use.
+          scope.end(url)
+        }
+        // The identity match is the fallback of a dead grant. A source
+        // without a match keeps the lost access in its state.
+        return (identifier.connectedRoot(of: source), true)
       }
+      // The volume of the bookmark is not mounted: the source is offline. No
+      // pick can change this while the disk is unplugged, so the state carries
+      // no lost access.
+      return (identifier.connectedRoot(of: source), false)
     }
-    return identifier.connectedRoot(of: source)
+    return (identifier.connectedRoot(of: source), false)
   }
 
-  /// Tells if a source lost its access. It is a source that the app granted
-  /// before, or a source that a catalog before the sandbox scanned.
+  /// Tells if a source can get its access from a new pick. Only such a source
+  /// shows the reconnect button.
   ///
-  /// A source without a bookmark and without a scan stays plain-offline.
+  /// A source whose access is lost on a mounted volume is a reconnect case. A
+  /// source of a build without the sandbox has no bookmark: the scan history
+  /// still offers the reconnect of such a source.
   ///
-  /// The call reads the connected roots only. `refresh` fills them, so no
-  /// resolution runs here.
+  /// A bookmarked source on an unmounted volume is plain offline. The pill
+  /// shows no reconnect while the disk is unplugged.
+  ///
+  /// The call reads the connected roots and the lost access only. `refresh`
+  /// fills both, so no resolution runs here.
   func needsGrant(_ source: Source) -> Bool {
-    roots[source.id] == nil && (source.bookmark != nil || source.lastScan != nil)
+    guard roots[source.id] == nil else { return false }
+    if source.bookmark == nil { return source.lastScan != nil }
+    return grantLost.contains(source.id)
   }
 
   /// Replaces the failed bookmark of one source with a new one from a picked folder.
@@ -208,7 +259,7 @@ final class AppModel {
     guard refuseBusy("Shelfmark cannot reconnect “\(source.name)”") else { return }
     // The picker grants the folder for this pick. The scope starts here so the
     // identity check can read the folder. A match keeps the scope open for the
-    // session: `sourceRoot` reopens it after each launch.
+    // session: `sourceState` reopens it after each launch.
     guard scope.start(url) else {
       show(GrantError(), "Shelfmark cannot reconnect “\(source.name)”")
       return
@@ -380,14 +431,21 @@ final class AppModel {
 
   /// Writes a snapshot of the live database to `url`. The reader gets consistent data.
   ///
-  /// The file cannot go into the catalog folder: a save with the name of the database
-  /// there removes the live database.
+  /// The scope of the picked file began at the pick. The export is the only
+  /// user of the file, so this action ends the scope when the copy is over.
+  ///
+  /// The file cannot go into the catalog folder: a save with the name of the
+  /// database there removes the live database.
   func exportCatalog(to url: URL) {
-    guard refuseBusy("Shelfmark cannot export the catalog") else { return }
+    guard refuseBusy("Shelfmark cannot export the catalog") else {
+      endScope(at: url)
+      return
+    }
     do {
       try validateExportTarget(url, catalogFolder: dataFolder)
     } catch {
       show(error, "Shelfmark cannot export the catalog")
+      endScope(at: url)
       return
     }
     Task {
@@ -397,25 +455,39 @@ final class AppModel {
       } catch {
         show(error, "Shelfmark cannot export the catalog")
       }
+      endScope(at: url)
     }
   }
 
   /// Moves the catalog folder to `url`. The app quits after the move.
   ///
+  /// The scope of the picked folder began at the pick. The move takes it over
+  /// and ends it when the move is over. It gives true in that case, so the
+  /// caller can tell a consumed pick from a refused one.
+  ///
   /// The move cancels the scans and waits for all work. Then it copies the folder,
   /// checks the copy, records the new location, removes the old files, closes the
   /// catalog, and shows the quit prompt. The location is durable before the removal.
   /// The next launch reads the new location even then.
-  func moveCatalog(to url: URL) {
-    guard !moving else { return }
+  @discardableResult
+  func moveCatalog(to url: URL) -> Bool {
+    guard !moving else {
+      endScope(at: url)
+      return false
+    }
     let inside = url == dataFolder || url.path.hasPrefix(dataFolder.path + "/")
     if inside {
       show(MoveInsideError(), "Shelfmark cannot move the catalog")
-      return
+      endScope(at: url)
+      return false
     }
-    guard refuseBusy("Shelfmark cannot move the catalog") else { return }
+    guard refuseBusy("Shelfmark cannot move the catalog") else {
+      endScope(at: url)
+      return false
+    }
     moving = true
     Task { await runMove(to: url) }
+    return true
   }
 
   /// Runs the move in the background until the app can quit.
@@ -436,11 +508,16 @@ final class AppModel {
         try ShelfmarkCore.moveCatalog(from: folder, to: url) { save(url) }
       }
       await finishMove()
+      // The grant to the new folder stays open to the end of the move: the
+      // session rule of the resolved folders. The app quits after this point.
+      endScope(at: url)
     } catch is CancellationError {
       moving = false
+      endScope(at: url)
     } catch {
       show(error, "Shelfmark cannot move the catalog")
       moving = false
+      endScope(at: url)
     }
   }
 
@@ -618,7 +695,7 @@ final class AppModel {
   /// The call resolves the same way as `refresh`: the bookmark wins, and the
   /// identity match is the fallback.
   private nonisolated func requireRoot(_ source: Source) throws -> URL {
-    guard let root = sourceRoot(source) else { throw OfflineError() }
+    guard let root = sourceState(of: source).root else { throw OfflineError() }
     return root
   }
 

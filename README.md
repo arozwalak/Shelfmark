@@ -21,8 +21,7 @@ open build/Shelfmark.app
 
 `Scripts/build-app.sh` builds the app bundle `build/Shelfmark.app` and signs it. The
 script signs with the Apple Development identity when one exists. Otherwise it signs
-ad hoc, and macOS then forgets the Full Disk Access permission of the app after every
-build.
+ad hoc, and macOS then forgets the saved access grants of the app after every build.
 
 Run the tests with:
 
@@ -30,15 +29,20 @@ Run the tests with:
 swift test
 ```
 
-## Full Disk Access
+## Permissions
 
-Scanning a whole disk needs the permission to read files outside the home folder. Give
-the app Full Disk Access once:
+Shelfmark is sandboxed. It needs no Full Disk Access. The app reads only the folders
+that the user picks, and it keeps the grants in saved security-scoped bookmarks:
 
-1. Open System Settings, then Privacy & Security, then Full Disk Access.
-2. Add `build/Shelfmark.app`.
+- The first launch adopts the catalog with one pick of its folder. See **First launch
+  and the sandbox** below.
+- Each source is granted when you add it. The pick of the source folder saves a
+  bookmark, and the app reopens the grant at every launch.
+- The move of the catalog saves the bookmark of the new folder, so the next launch
+  reopens it without a new pick.
 
-A scan without Full Disk Access finds fewer files, and the app does not warn.
+The app offers the Reconnect pick when it loses the access to a source. A disk that
+the user unplugged is only offline, and no pick runs for it while it is unplugged.
 
 ## First launch and the sandbox
 

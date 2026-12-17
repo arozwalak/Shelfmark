@@ -123,7 +123,8 @@ private struct StartView: View {
   ///
   /// `fresh` opens the container catalog and ignores the stored location. The
   /// Start Fresh choice uses it: the user decided for a new catalog, so the
-  /// resolution must not consult a stored location again.
+  /// resolution must not consult a stored location again. The fresh open also
+  /// clears the stored location, so the decision stays for the next launch.
   private static func makeModel(adopting url: URL? = nil, fresh: Bool = false) async throws
     -> AppModel
   {
@@ -156,14 +157,20 @@ private struct StartView: View {
       scope: scope,
       exporter: catalog,
       closer: catalog,
-      // After a move the stored bookmark names the removed old folder. The
-      // invariant of the location change is that the next launch consults no
-      // stale bookmark: the next launch opens the new path, and a sandboxed
-      // build falls to the adopt choice through the failure view.
+      // After a move the stored bookmark names the new folder. The save runs
+      // while the move still holds the grant of the target, so it writes a
+      // fresh security-scoped bookmark. The next launch resolves it and opens
+      // the catalog at the new path without a new pick. A bookmark that the
+      // save cannot make leaves no stale entry in the defaults.
       saveLocation: { url in
         let defaults = UserDefaults.standard
         defaults.set(url.path, forKey: "catalogFolder")
-        defaults.removeObject(forKey: "catalogBookmark")
+        if let blob = try? url.bookmarkData(
+          options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
+          defaults.set(blob, forKey: "catalogBookmark")
+        } else {
+          defaults.removeObject(forKey: "catalogBookmark")
+        }
       },
       dataFolder: dataFolder, previews: previews)
   }
@@ -171,7 +178,8 @@ private struct StartView: View {
   /// The folder of the catalog, with its access open for the session.
   ///
   /// An adopted folder keeps the grant that the picker gave, and its bookmark
-  /// is durable in the defaults. A fresh open ignores the stored location and
+  /// is durable in the defaults. An adopted folder without a catalog file is a
+  /// refusal. A fresh open ignores the stored location and
   /// gives the container folder. A stored location resolves its bookmark
   /// first. A stored location without a resolving bookmark is the catalog of
   /// a build without the sandbox: the stored path opens while it exists.
@@ -181,6 +189,15 @@ private struct StartView: View {
   ) throws -> URL {
     if let url {
       guard scope.start(url) else { throw StartGrantError() }
+      // The adopt needs a folder that holds a catalog. A folder without one is
+      // a refusal: the user picked the wrong place, and Start Fresh is the
+      // path for a new catalog. The refused scope ends here.
+      guard FileManager.default.fileExists(
+        atPath: url.appending(path: "catalog.sqlite").path)
+      else {
+        scope.end(url)
+        throw StartNoCatalogError()
+      }
       defaults.set(
         try url.bookmarkData(
           options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil),
@@ -188,6 +205,8 @@ private struct StartView: View {
       defaults.set(url.path, forKey: "catalogFolder")
       return url
     }
+    let container = URL.applicationSupportDirectory.appending(
+      path: "Shelfmark", directoryHint: .isDirectory)
     if !fresh, let path = defaults.string(forKey: "catalogFolder") {
       let folder = URL(filePath: path, directoryHint: .isDirectory)
       if let blob = defaults.data(forKey: "catalogBookmark") {
@@ -200,14 +219,25 @@ private struct StartView: View {
       if FileManager.default.fileExists(atPath: folder.path) { return folder }
       throw StartLostError()
     }
-    return URL.applicationSupportDirectory.appending(
-      path: "Shelfmark", directoryHint: .isDirectory)
+    if fresh, defaults.string(forKey: "catalogFolder") != nil {
+      // The Start Fresh choice came through the Retry view: a stored location
+      // exists. The decision must stick, so the stored location goes away and
+      // the container path takes its place.
+      defaults.set(container.path, forKey: "catalogFolder")
+      defaults.removeObject(forKey: "catalogBookmark")
+    }
+    return container
   }
 }
 
 /// The system did not grant the access to the picked catalog folder.
 private struct StartGrantError: Error, CustomStringConvertible {
   var description: String { "The system did not grant the access to the catalog folder." }
+}
+
+/// The picked folder holds no catalog of Shelfmark.
+private struct StartNoCatalogError: Error, CustomStringConvertible {
+  var description: String { "That folder holds no Shelfmark catalog." }
 }
 
 /// The stored catalog folder is gone, and its grant does not resolve.

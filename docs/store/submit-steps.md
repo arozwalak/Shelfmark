@@ -98,14 +98,11 @@ platform macOS.
    xcrun altool --upload-app -f Shelfmark.pkg -t macos \
      --apiKey <KEYID> --apiIssuer <ISSUERID>
    ```
-6. Fallback uploaders, in this order:
-   - Xcode Organizer: open the package's project in Xcode (File, Open, and pick
-     `Package.swift`; a project file created for submissions works too), then
-     Product, Archive, and use the Distribute App flow with macOS App Store. Pick
-     this when altool rejects the entitlements and you want Xcode to drive the
-     ceremony.
+6. Fallback uploaders:
    - Transporter.app (Mac App Store): drag the validated `Shelfmark.pkg` in and
      press Deliver. Use it when altool fights the API key, not to skip validation.
+   - Xcode Organizer, where an Xcode project exists; otherwise use the
+     productbuild step above.
 7. Wait for the processing email, then pick the build in the record's Build section.
 
 ## 6. Metadata and privacy

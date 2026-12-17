@@ -19,6 +19,9 @@ struct SettingsView: View {
   /// The folder that the move panel picked, in front of the confirmation.
   @State private var moveTarget: URL?
   @State private var isPickingTarget = false
+  /// True from the confirmed move until the move took the scope of the target
+  /// over. The move flow ends that scope itself.
+  @State private var moveConfirmed = false
 
   var body: some View {
     Form {
@@ -78,16 +81,30 @@ struct SettingsView: View {
     .fileImporter(
       isPresented: $isPickingTarget, allowedContentTypes: [.folder]
     ) { result in
-      if case .success(let url) = result { moveTarget = url }
+      guard case .success(let url) = result else { return }
+      // The pick grants the folder for one call. The scope starts here. The
+      // confirmed move consumes it, and a cancelled confirmation ends it.
+      guard model.beginScope(at: url, action: "Shelfmark cannot move the catalog") else {
+        return
+      }
+      moveTarget = url
     }
     .confirmationDialog(
       "Move the Catalog?", isPresented: Binding(
-        get: { moveTarget != nil }, set: { if !$0 { moveTarget = nil } }),
+        get: { moveTarget != nil },
+        set: { present in
+          guard !present else { return }
+          // A confirmed move ends the scope in the move flow. A dismissal
+          // without a move, for example the cancel, ends the scope here.
+          if !moveConfirmed, let target = moveTarget { model.endScope(at: target) }
+          moveConfirmed = false
+          moveTarget = nil
+        }),
       titleVisibility: .visible, presenting: moveTarget
     ) { target in
       Button("Move and Quit") {
         self.moveTarget = nil
-        model.moveCatalog(to: target)
+        moveConfirmed = model.moveCatalog(to: target)
       }
       Button("Cancel", role: .cancel) {}
     } message: { target in
@@ -169,6 +186,11 @@ struct SettingsView: View {
     panel.nameFieldStringValue = "catalog.sqlite"
     panel.allowedContentTypes = [UTType(filenameExtension: "sqlite") ?? .data]
     guard panel.runModal() == .OK, let url = panel.url else { return }
+    // The save panel grants the file for one call. The scope starts here, and
+    // the export ends it when the copy is over.
+    guard model.beginScope(at: url, action: "Shelfmark cannot export the catalog") else {
+      return
+    }
     model.exportCatalog(to: url)
   }
 
