@@ -91,7 +91,9 @@ private struct StartView: View {
         "Shelfmark is sandboxed. Point Shelfmark at the folder that holds your existing catalog, and it keeps using that catalog in place. Or start with a catalog in its own folder.")
     } actions: {
       Button("Open an Existing Catalog…") { isChoosing = true }
-      Button("Start Fresh") { Task { await open { try await Self.makeModel() } } }
+      Button("Start Fresh") {
+        Task { await open { try await Self.makeModel(fresh: true) } }
+      }
     }
     .background(BlueprintBackground())
   }
@@ -118,11 +120,17 @@ private struct StartView: View {
   }
 
   /// The composition root. Only this function makes the concrete types of the core.
-  private static func makeModel(adopting url: URL? = nil) async throws -> AppModel {
+  ///
+  /// `fresh` opens the container catalog and ignores the stored location. The
+  /// Start Fresh choice uses it: the user decided for a new catalog, so the
+  /// resolution must not consult a stored location again.
+  private static func makeModel(adopting url: URL? = nil, fresh: Bool = false) async throws
+    -> AppModel
+  {
     let defaults = UserDefaults.standard
     let scope = SecurityScope()
     let dataFolder = try await Task.detached {
-      try catalogFolder(scope: scope, adopted: url, defaults: defaults)
+      try catalogFolder(scope: scope, adopted: url, fresh: fresh, defaults: defaults)
     }.value
     // The catalog can remove much old data when it opens. Do not do this on the main thread.
     let catalog = try await Task.detached {
@@ -148,8 +156,14 @@ private struct StartView: View {
       scope: scope,
       exporter: catalog,
       closer: catalog,
+      // After a move the stored bookmark names the removed old folder. The
+      // invariant of the location change is that the next launch consults no
+      // stale bookmark: the next launch opens the new path, and a sandboxed
+      // build falls to the adopt choice through the failure view.
       saveLocation: { url in
-        UserDefaults.standard.set(url.path, forKey: "catalogFolder")
+        let defaults = UserDefaults.standard
+        defaults.set(url.path, forKey: "catalogFolder")
+        defaults.removeObject(forKey: "catalogBookmark")
       },
       dataFolder: dataFolder, previews: previews)
   }
@@ -157,12 +171,13 @@ private struct StartView: View {
   /// The folder of the catalog, with its access open for the session.
   ///
   /// An adopted folder keeps the grant that the picker gave, and its bookmark
-  /// is durable in the defaults. A stored location resolves its bookmark
+  /// is durable in the defaults. A fresh open ignores the stored location and
+  /// gives the container folder. A stored location resolves its bookmark
   /// first. A stored location without a resolving bookmark is the catalog of
   /// a build without the sandbox: the stored path opens while it exists.
   /// Anything else is a lost catalog.
   private static nonisolated func catalogFolder(
-    scope: SecurityScope, adopted url: URL?, defaults: UserDefaults
+    scope: SecurityScope, adopted url: URL?, fresh: Bool, defaults: UserDefaults
   ) throws -> URL {
     if let url {
       guard scope.start(url) else { throw StartGrantError() }
@@ -173,7 +188,7 @@ private struct StartView: View {
       defaults.set(url.path, forKey: "catalogFolder")
       return url
     }
-    if let path = defaults.string(forKey: "catalogFolder") {
+    if !fresh, let path = defaults.string(forKey: "catalogFolder") {
       let folder = URL(filePath: path, directoryHint: .isDirectory)
       if let blob = defaults.data(forKey: "catalogBookmark") {
         var stale = false
