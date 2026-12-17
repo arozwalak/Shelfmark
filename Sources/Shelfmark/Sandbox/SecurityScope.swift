@@ -8,7 +8,7 @@ import Synchronization
 ///
 /// A resolved source keeps its scope for the app session: the callers of the
 /// source grants never call `end`. The `end` call is for the balanced users of
-/// the helper, for example the first-run adoption of the catalog folder.
+/// the helper, for example the pick of a reconnect whose bookmark is lost.
 final class SecurityScope: Sendable {
   /// The count of the open grants, keyed by the absolute path of the URL. One
   /// grant per path: the system call is idempotent for the same URL.

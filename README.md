@@ -40,6 +40,15 @@ the app Full Disk Access once:
 
 A scan without Full Disk Access finds fewer files, and the app does not warn.
 
+## First launch and the sandbox
+
+The app is sandboxed. On the first launch it shows one choice: **Open an Existing
+Catalog…** points the app at a folder that holds a catalog, and the app keeps using
+that catalog in place — the app saves a security-scoped bookmark for the folder, so
+later launches reopen it without asking again. **Start fresh** makes a new catalog in
+the app's own container folder. If a stored catalog cannot reopen, the app shows the
+cause and a Retry button that returns to the same choice.
+
 ## Data location
 
 The catalog holds one database file and one preview folder:

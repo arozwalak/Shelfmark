@@ -32,40 +32,98 @@ struct ShelfmarkApp: App {
 }
 
 /// Builds the app and shows the main view, or the cause of a failure.
+///
+/// The first launch of a store build needs one decision: the user points the
+/// app at an existing catalog, or the app starts with a fresh container
+/// catalog. Later launches open through the stored security-scoped bookmark.
 private struct StartView: View {
   @Binding var model: AppModel?
   @Binding var failure: String?
+  @State private var isChoosing = false
+  @State private var needsAdoption = Self.isFirstLaunch()
 
   var body: some View {
     Group {
       if let model {
         MainView(model: model)
-      } else if let failure {
-        ContentUnavailableView(
-          "Shelfmark Cannot Open the Catalog", systemImage: "exclamationmark.triangle",
-          description: Text(failure))
-          .background(BlueprintBackground())
+      } else if failure != nil {
+        failedView
+      } else if needsAdoption {
+        adoptView
       } else {
         ProgressView("Opening the catalog…")
       }
     }
     .frame(minWidth: 720, minHeight: 420)
+    // The picker gives the grant of the picked folder for one call. The open
+    // of the adopt keeps it for the session through the scope object.
+    .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
+      guard case .success(let url) = result else { return }
+      Task { await open { try await Self.makeModel(adopting: url) } }
+    }
     .task {
-      guard model == nil else { return }
-      do {
-        model = try await Self.makeModel()
-      } catch {
-        failure = String(describing: error)
-      }
+      // The adopt choice runs first. The open waits for the choice.
+      guard failure == nil, !needsAdoption else { return }
+      await open { try await Self.makeModel() }
     }
   }
 
+  private var failedView: some View {
+    VStack(spacing: 16) {
+      ContentUnavailableView(
+        "Shelfmark Cannot Open the Catalog", systemImage: "exclamationmark.triangle",
+        description: Text(failure ?? ""))
+      // The grant or the folder can come back only through a new pick. The
+      // retry returns to the adopt choice.
+      Button("Retry") {
+        failure = nil
+        needsAdoption = true
+      }
+    }
+    .background(BlueprintBackground())
+  }
+
+  private var adoptView: some View {
+    ContentUnavailableView {
+      Label("Where Is Your Catalog?", systemImage: "externaldrive.badge.plus")
+    } description: {
+      Text(
+        "Shelfmark is sandboxed. Point Shelfmark at the folder that holds your existing catalog, and it keeps using that catalog in place. Or start with a catalog in its own folder.")
+    } actions: {
+      Button("Open an Existing Catalog…") { isChoosing = true }
+      Button("Start Fresh") { Task { await open { try await Self.makeModel() } } }
+    }
+    .background(BlueprintBackground())
+  }
+
+  /// Opens the catalog with one build call and fills the model. A failure
+  /// fills the failure text.
+  private func open(_ build: () async throws -> AppModel) async {
+    do {
+      model = try await build()
+    } catch {
+      failure = String(describing: error)
+    }
+  }
+
+  /// True when the user has not chosen a location and the container has no
+  /// catalog yet. Only this first launch shows the adopt choice.
+  private static func isFirstLaunch() -> Bool {
+    let defaults = UserDefaults.standard
+    guard defaults.string(forKey: "catalogFolder") == nil else { return false }
+    let container = URL.applicationSupportDirectory.appending(
+      path: "Shelfmark", directoryHint: .isDirectory)
+    return !FileManager.default.fileExists(
+      atPath: container.appending(path: "catalog.sqlite").path)
+  }
+
   /// The composition root. Only this function makes the concrete types of the core.
-  private static func makeModel() async throws -> AppModel {
-    // The move of the catalog sets the location. Without it, the catalog uses the default.
-    let dataFolder = UserDefaults.standard.string(forKey: "catalogFolder").map {
-      URL(filePath: $0, directoryHint: .isDirectory)
-    } ?? URL.applicationSupportDirectory.appending(path: "Shelfmark", directoryHint: .isDirectory)
+  private static func makeModel(adopting url: URL? = nil) async throws -> AppModel {
+    let defaults = UserDefaults.standard
+    let scope = SecurityScope()
+    let dataFolder = try await Task.detached {
+      try catalogFolder(scope: scope, adopted: url, defaults: defaults)
+    }.value
     // The catalog can remove much old data when it opens. Do not do this on the main thread.
     let catalog = try await Task.detached {
       try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true)
@@ -87,13 +145,60 @@ private struct StartView: View {
         ]),
       identifier: SourceIdentifier(volumes: SystemVolumeProvider()),
       volumes: SystemVolumeProvider(),
-      scope: SecurityScope(),
+      scope: scope,
       exporter: catalog,
       closer: catalog,
       saveLocation: { url in
         UserDefaults.standard.set(url.path, forKey: "catalogFolder")
       },
       dataFolder: dataFolder, previews: previews)
+  }
+
+  /// The folder of the catalog, with its access open for the session.
+  ///
+  /// An adopted folder keeps the grant that the picker gave, and its bookmark
+  /// is durable in the defaults. A stored location resolves its bookmark
+  /// first. A stored location without a resolving bookmark is the catalog of
+  /// a build without the sandbox: the stored path opens while it exists.
+  /// Anything else is a lost catalog.
+  private static nonisolated func catalogFolder(
+    scope: SecurityScope, adopted url: URL?, defaults: UserDefaults
+  ) throws -> URL {
+    if let url {
+      guard scope.start(url) else { throw StartGrantError() }
+      defaults.set(
+        try url.bookmarkData(
+          options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil),
+        forKey: "catalogBookmark")
+      defaults.set(url.path, forKey: "catalogFolder")
+      return url
+    }
+    if let path = defaults.string(forKey: "catalogFolder") {
+      let folder = URL(filePath: path, directoryHint: .isDirectory)
+      if let blob = defaults.data(forKey: "catalogBookmark") {
+        var stale = false
+        let granted = try? URL(
+          resolvingBookmarkData: blob, options: .withSecurityScope, relativeTo: nil,
+          bookmarkDataIsStale: &stale)
+        if let granted, scope.start(granted) { return granted }
+      }
+      if FileManager.default.fileExists(atPath: folder.path) { return folder }
+      throw StartLostError()
+    }
+    return URL.applicationSupportDirectory.appending(
+      path: "Shelfmark", directoryHint: .isDirectory)
+  }
+}
+
+/// The system did not grant the access to the picked catalog folder.
+private struct StartGrantError: Error, CustomStringConvertible {
+  var description: String { "The system did not grant the access to the catalog folder." }
+}
+
+/// The stored catalog folder is gone, and its grant does not resolve.
+private struct StartLostError: Error, CustomStringConvertible {
+  var description: String {
+    "The catalog folder is missing, and its access grant does not resolve. Retry, and pick the folder of the catalog."
   }
 }
 

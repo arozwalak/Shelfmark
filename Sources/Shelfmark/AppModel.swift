@@ -187,13 +187,15 @@ final class AppModel {
     return identifier.connectedRoot(of: source)
   }
 
-  /// Tells if a source lost its access: it has a bookmark, but the bookmark does
-  /// not resolve and no mounted volume matches the identity.
+  /// Tells if a source lost its access. It is a source that the app granted
+  /// before, or a source that a catalog before the sandbox scanned.
+  ///
+  /// A source without a bookmark and without a scan stays plain-offline.
   ///
   /// The call reads the connected roots only. `refresh` fills them, so no
   /// resolution runs here.
   func needsGrant(_ source: Source) -> Bool {
-    source.bookmark != nil && roots[source.id] == nil
+    roots[source.id] == nil && (source.bookmark != nil || source.lastScan != nil)
   }
 
   /// Replaces the failed bookmark of one source with a new one from a picked folder.
