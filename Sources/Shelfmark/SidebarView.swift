@@ -53,8 +53,9 @@ struct SidebarView: View {
       }
       .listStyle(.sidebar)
       .scrollContentBackground(.hidden)
-      // The accent tint harmonizes the stock selection highlight with the palette.
-      .tint(theme.thumb)
+      // The accent tint would paint the stock selection highlight behind the pill.
+      // The pill carries its own wash, so the row must stay clear.
+      .tint(.clear)
       footerChips
       scanDiskButton
     }
@@ -237,10 +238,10 @@ private struct Chip<Label: View>: View {
   }
 }
 
-/// Keeps one row clear and gives it the pill spacing over the blueprint grid.
+/// Keeps one row clear and lets the pill fill the full row width of the sidebar.
 private extension View {
   func pillRowInsets() -> some View {
-    listRowInsets(EdgeInsets(top: 2, leading: 11, bottom: 2, trailing: 11))
+    listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
       .listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
   }
@@ -298,6 +299,8 @@ private struct SourcePill: View {
         Spacer()
       }
     }
+    // The pill pads itself inside the full-width row.
+    .padding(.horizontal, Theme.spacingL + Theme.spacingM + 1)
     .padding(.vertical, 9)
     .background(pillBackground)
     .contentShape(Rectangle())
