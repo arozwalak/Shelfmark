@@ -85,7 +85,7 @@ platform macOS.
    not a zip of the .app:
    ```
    xcrun productbuild \
-     --sign "3rd Party Mac Installer: <name>" \
+     --sign "3rd Party Mac Developer Installer: <name> (<team>)" \
      build/Shelfmark.app Shelfmark.pkg
    ```
    The sign name is the Mac Installer Distribution certificate exactly as
