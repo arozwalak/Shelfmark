@@ -77,11 +77,14 @@ public struct SourceDraft: Sendable {
   public var previewsEnabled: Bool
   /// Tells if the scan drops the items whose name starts with a dot.
   public var skipHidden: Bool
+  /// Opaque data that the app stores, for example a security-scoped bookmark.
+  public var bookmark: Data?
 
   public init(
     kind: SourceKind, name: String, identity: SourceIdentity,
     capacity: Int64? = nil, freeSpace: Int64? = nil,
-    excludes: [String] = [], previewsEnabled: Bool = true, skipHidden: Bool = false
+    excludes: [String] = [], previewsEnabled: Bool = true, skipHidden: Bool = false,
+    bookmark: Data? = nil
   ) {
     self.kind = kind
     self.name = name
@@ -91,6 +94,7 @@ public struct SourceDraft: Sendable {
     self.excludes = excludes
     self.previewsEnabled = previewsEnabled
     self.skipHidden = skipHidden
+    self.bookmark = bookmark
   }
 }
 
@@ -107,6 +111,8 @@ public struct Source: Sendable, Identifiable, Equatable {
   public var skipHidden: Bool
   /// The time when the last scan finished.
   public var lastScan: Date?
+  /// Opaque data that the app stores, for example a security-scoped bookmark.
+  public var bookmark: Data?
 
   public init(id: Int64, draft: SourceDraft, lastScan: Date? = nil) {
     self.id = id
@@ -119,6 +125,7 @@ public struct Source: Sendable, Identifiable, Equatable {
     self.previewsEnabled = draft.previewsEnabled
     self.skipHidden = draft.skipHidden
     self.lastScan = lastScan
+    self.bookmark = draft.bookmark
   }
 }
 
@@ -186,9 +193,14 @@ public protocol SourceRegistry: Sendable {
   func addSource(_ draft: SourceDraft) throws -> Source
   func sources() throws -> [Source]
   /// Saves the settings of a source. It does not change `lastScan`.
+  /// The write replaces the bookmark too: save only a source that you read again.
   func update(_ source: Source) throws
   /// Removes the catalog data of a source. It does not change the source itself.
   func removeSource(_ id: Int64) throws
+  /// Writes only the bookmark of a source. A nil `data` removes the bookmark.
+  func setBookmark(_ data: Data?, sourceID: Int64) throws
+  /// Gives the bookmark of a source. It is nil when the source is unknown or has none.
+  func bookmark(ofSource sourceID: Int64) throws -> Data?
 }
 
 /// Writes a scan. The data of a scan is not visible before `finishScan`.

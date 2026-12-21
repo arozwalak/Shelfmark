@@ -90,6 +90,10 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       // The scan of a source can drop the items whose name starts with a dot.
       try db.execute(sql: "ALTER TABLE source ADD COLUMN skipHidden INTEGER NOT NULL DEFAULT 0")
     }
+    migrator.registerMigration("v7") { db in
+      // The app stores a bookmark blob for each source. Only the app knows its form.
+      try db.execute(sql: "ALTER TABLE source ADD COLUMN bookmark BLOB")
+    }
     return migrator
   }
 
@@ -105,13 +109,14 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       try db.execute(
         sql: """
           INSERT INTO source
-            (kind, name, identity, capacity, freeSpace, excludes, previewsEnabled, skipHidden)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (kind, name, identity, capacity, freeSpace, excludes, previewsEnabled, skipHidden,
+             bookmark)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
         arguments: [
           draft.kind.rawValue, draft.name, try Self.json(draft.identity),
           draft.capacity, draft.freeSpace, try Self.json(draft.excludes), draft.previewsEnabled,
-          draft.skipHidden,
+          draft.skipHidden, draft.bookmark,
         ])
       return Source(id: db.lastInsertedRowID, draft: draft)
     }
@@ -128,14 +133,29 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       try db.execute(
         sql: """
           UPDATE source SET kind = ?, name = ?, identity = ?, capacity = ?, freeSpace = ?,
-            excludes = ?, previewsEnabled = ?, skipHidden = ?
+            excludes = ?, previewsEnabled = ?, skipHidden = ?, bookmark = ?
           WHERE id = ?
           """,
         arguments: [
           source.kind.rawValue, source.name, try Self.json(source.identity),
           source.capacity, source.freeSpace, try Self.json(source.excludes),
-          source.previewsEnabled, source.skipHidden, source.id,
+          source.previewsEnabled, source.skipHidden, source.bookmark, source.id,
         ])
+    }
+  }
+
+  public func setBookmark(_ data: Data?, sourceID: Int64) throws {
+    try pool.write { db in
+      // A targeted write. It keeps every other column, for example `lastScan`.
+      try db.execute(
+        sql: "UPDATE source SET bookmark = ? WHERE id = ?", arguments: [data, sourceID])
+    }
+  }
+
+  public func bookmark(ofSource sourceID: Int64) throws -> Data? {
+    try pool.read { db in
+      try Data.fetchOne(
+        db, sql: "SELECT bookmark FROM source WHERE id = ?", arguments: [sourceID])
     }
   }
 
@@ -153,7 +173,8 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
       identity: try value(SourceIdentity.self, json: row["identity"]),
       capacity: row["capacity"], freeSpace: row["freeSpace"],
       excludes: try value([String].self, json: row["excludes"]),
-      previewsEnabled: row["previewsEnabled"], skipHidden: row["skipHidden"])
+      previewsEnabled: row["previewsEnabled"], skipHidden: row["skipHidden"],
+      bookmark: row["bookmark"])
     return Source(id: row["id"], draft: draft, lastScan: date(row["lastScan"]))
   }
 
