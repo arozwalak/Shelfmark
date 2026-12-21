@@ -355,11 +355,11 @@ final class AppModel {
   }
 
   /// Gives the items of one folder. It gives nil if the catalog cannot be read.
-  func children(sourceID: Int64, parentID: Int64?) async -> [Entry]? {
+  func children(sourceID: Int64, parentID: Int64?, order: ChildOrder) async -> [Entry]? {
     do {
       let browser = browser
       return try await background {
-        try browser.children(sourceID: sourceID, parentID: parentID)
+        try browser.children(sourceID: sourceID, parentID: parentID, order: order)
       }
     } catch {
       show(error, "Shelfmark cannot read the folder")

@@ -16,12 +16,12 @@ struct SQLiteCatalogTests {
     try catalog.append([dir("a/c"), file("a/c/d", 4)], scanID: scan)
     try catalog.finishScan(scan)
 
-    let a = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
+    let a = try #require(try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(a.name == "a")
     #expect(a.isFolder)
     #expect(a.size == 7)
     #expect(a.sourceID == source.id)
-    let inA = try catalog.children(sourceID: source.id, parentID: a.id)
+    let inA = try catalog.children(sourceID: source.id, parentID: a.id, order: .name)
     #expect(inA.map(\.name) == ["b", "c"])
     #expect(inA.map(\.size) == [3, 4])
     #expect(inA.map(\.parentID) == [a.id, a.id])
@@ -169,7 +169,7 @@ struct SQLiteCatalogTests {
 
     let previous = try catalog.previousChildren(sourceID: source.id, folderPath: "")
     #expect(previous[key("f")]?.modified == date)
-    let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
+    let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(stored.created == date)
     #expect(stored.modified == date)
   }
@@ -188,7 +188,7 @@ struct SQLiteCatalogTests {
       [file("\(composed)/one", 1), file("\(decomposed)/two", 2)], scanID: id)
     try catalog.finishScan(id)
 
-    let folders = try catalog.children(sourceID: source.id, parentID: nil)
+    let folders = try catalog.children(sourceID: source.id, parentID: nil, order: .name)
     // The order is the order of the bytes.
     #expect(folders.map { Array($0.name.utf8) } == [Array(decomposed.utf8), Array(composed.utf8)])
     #expect(folders.map(\.size) == [2, 1])
@@ -211,7 +211,7 @@ struct SQLiteCatalogTests {
     try catalog.append([file("a/\(mark)/f", 5)], scanID: id)
     try catalog.finishScan(id)
 
-    let a = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
+    let a = try #require(try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(a.size == 5)
     #expect(try storedNames(folder).count == 3)
   }
@@ -227,7 +227,7 @@ struct SQLiteCatalogTests {
     entry.previewKey = "07"
     try scan(catalog, source, [entry])
 
-    let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
+    let stored = try #require(try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(stored.ext == "jpg")
     #expect(stored.typeGroup == .image)
     #expect(stored.fileID == UInt64.max)
@@ -395,7 +395,7 @@ struct SQLiteCatalogTests {
   }
 
   private func rootNames(_ catalog: SQLiteCatalog, _ source: Source) throws -> [String] {
-    try catalog.children(sourceID: source.id, parentID: nil).map(\.name)
+    try catalog.children(sourceID: source.id, parentID: nil, order: .name).map(\.name)
   }
 
   /// Reads all stored names. This includes rows that the catalog API does not show.

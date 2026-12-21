@@ -295,7 +295,7 @@ struct PreviewTests {
     try scanner.scan(source, root: folder.appending(path: "root"), progress: { _ in })
 
     let stored = try #require(
-      try catalog.children(sourceID: source.id, parentID: nil).first)
+      try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(stored.fingerprint == fingerprint)
     #expect(stored.previewKey == storedKey)
     // The maker did not run. Thus the scan read no file content.

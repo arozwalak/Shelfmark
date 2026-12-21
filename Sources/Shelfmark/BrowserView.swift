@@ -8,6 +8,9 @@ struct BrowserView: View {
   let quickLook: QuickLookPanel
 
   @Environment(\.theme) private var theme
+  /// The order of the items in the folder tree. The size order shows the
+  /// biggest folders first, so the space hogs are one glance away.
+  @AppStorage(ChildOrder.storageKey) private var order: ChildOrder = .name
 
   var body: some View {
     if let source = model.selectedSource {
@@ -23,8 +26,8 @@ struct BrowserView: View {
         }
         if source.lastScan != nil {
           // A new scan gives new entry IDs. Thus the view must read the tree again.
-          FolderOutline(model: model, source: source, quickLook: quickLook)
-            .id("\(source.id) \(source.lastScan?.timeIntervalSince1970 ?? 0)")
+          FolderOutline(model: model, source: source, quickLook: quickLook, order: $order)
+            .id("\(source.id) \(source.lastScan?.timeIntervalSince1970 ?? 0) \(order)")
         } else {
           ContentUnavailableView {
             Label("Not Scanned", systemImage: "externaldrive.badge.questionmark")
@@ -113,15 +116,17 @@ private final class FolderTree {
 
   private let model: AppModel
   private let sourceID: Int64
+  private let order: ChildOrder
 
-  init(model: AppModel, sourceID: Int64) {
+  init(model: AppModel, sourceID: Int64, order: ChildOrder) {
     self.model = model
     self.sourceID = sourceID
+    self.order = order
   }
 
   func loadTop() async {
     guard outline == nil else { return }
-    let items = await model.children(sourceID: sourceID, parentID: nil)
+    let items = await model.children(sourceID: sourceID, parentID: nil, order: order)
     outline = items.map { OutlineRows(top: $0) }
     didFail = items == nil
   }
@@ -134,7 +139,7 @@ private final class FolderTree {
     }
     guard outline?.open(id) == true else { return }
     Task {
-      if let items = await model.children(sourceID: sourceID, parentID: id) {
+      if let items = await model.children(sourceID: sourceID, parentID: id, order: order) {
         outline?.insert(items, under: id)
       } else {
         outline?.close(id)
@@ -143,10 +148,32 @@ private final class FolderTree {
   }
 }
 
+/// The sort bar of the browse screen: name or size, above the tree.
+private struct SortBar: View {
+  @Binding var order: ChildOrder
+
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    HStack {
+      Spacer()
+      Picker("Sort", selection: $order) {
+        Text("Name").tag(ChildOrder.name)
+        Text("Size").tag(ChildOrder.sizeDescending)
+      }
+      .pickerStyle(.segmented)
+      .frame(width: 150)
+      .padding(.horizontal, Theme.spacingL)
+      .padding(.vertical, 6)
+    }
+  }
+}
+
 private struct FolderOutline: View {
   let model: AppModel
   let source: Source
   let quickLook: QuickLookPanel
+  let order: Binding<ChildOrder>
   @State private var tree: FolderTree
   @State private var selection: Int64?
   @State private var hit: SearchHit?
@@ -157,11 +184,12 @@ private struct FolderOutline: View {
 
   @Environment(\.theme) private var theme
 
-  init(model: AppModel, source: Source, quickLook: QuickLookPanel) {
+  init(model: AppModel, source: Source, quickLook: QuickLookPanel, order: Binding<ChildOrder>) {
     self.model = model
     self.source = source
     self.quickLook = quickLook
-    _tree = State(initialValue: FolderTree(model: model, sourceID: source.id))
+    self.order = order
+    _tree = State(initialValue: FolderTree(model: model, sourceID: source.id, order: order.wrappedValue))
   }
 
   var body: some View {
@@ -180,6 +208,7 @@ private struct FolderOutline: View {
   /// The folder tree. The permanent inspector sits right of it.
   @ViewBuilder
   private var listColumn: some View {
+    SortBar(order: order)
     List(selection: $selection) {
       ForEach(tree.outline?.rows ?? []) { row in
         EntryRow(row: row, isHighlighted: selection == row.id) { tree.toggle(row) }

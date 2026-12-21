@@ -93,11 +93,11 @@ struct CatalogLocationTests {
     // The database opens at the new place and keeps the data.
     let moved = try SQLiteCatalog(databaseURL: to.appending(path: "catalog.sqlite"))
     #expect(try moved.sources().map(\.id) == [source.id])
-    let a = try #require(try moved.children(sourceID: source.id, parentID: nil).first)
+    let a = try #require(try moved.children(sourceID: source.id, parentID: nil, order: .name).first)
     #expect(a.name == "a")
     #expect(a.isFolder)
     #expect(a.size == 5)
-    #expect(try moved.children(sourceID: source.id, parentID: a.id).map(\.name) == ["f.txt"])
+    #expect(try moved.children(sourceID: source.id, parentID: a.id, order: .name).map(\.name) == ["f.txt"])
     // The previews are exact copies of the files that `makeTree` wrote.
     #expect(try Data(contentsOf: to.appending(path: "previews/ab/s1.png")) == Data(count: 8))
     #expect(try Data(contentsOf: to.appending(path: "previews/ab/s2.png")) == Data(count: 12))
@@ -130,7 +130,7 @@ struct CatalogLocationTests {
     // The catalog at the persisted place keeps the data.
     let moved = try SQLiteCatalog(databaseURL: to.appending(path: "catalog.sqlite"))
     #expect(try moved.sources().map(\.id) == [source.id])
-    #expect(try moved.children(sourceID: source.id, parentID: nil).map(\.name) == ["f.txt"])
+    #expect(try moved.children(sourceID: source.id, parentID: nil, order: .name).map(\.name) == ["f.txt"])
   }
 
   /// A failure of the persist leaves the original data in place. The app can try the
@@ -186,7 +186,7 @@ struct CatalogLocationTests {
     // The original database opens and keeps its data.
     let reopened = try SQLiteCatalog(databaseURL: from.appending(path: "catalog.sqlite"))
     #expect(try reopened.sources().map(\.id) == [source.id])
-    #expect(try reopened.children(sourceID: source.id, parentID: nil).map(\.name) == ["f.txt"])
+    #expect(try reopened.children(sourceID: source.id, parentID: nil, order: .name).map(\.name) == ["f.txt"])
     // The preview file is still there.
     #expect(files.fileExists(atPath: unreadable.path))
     // The target holds nothing. The move cleaned the partial copy.
@@ -242,6 +242,6 @@ struct CatalogLocationTests {
   }
 
   private func rootNames(_ catalog: SQLiteCatalog, _ source: Source) throws -> [String] {
-    try catalog.children(sourceID: source.id, parentID: nil).map(\.name)
+    try catalog.children(sourceID: source.id, parentID: nil, order: .name).map(\.name)
   }
 }

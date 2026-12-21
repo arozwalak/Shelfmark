@@ -383,15 +383,20 @@ public final class SQLiteCatalog: SourceRegistry, ScanWriter, CatalogBrowser {
 
   // MARK: - Browse
 
-  public func children(sourceID: Int64, parentID: Int64?) throws -> [Entry] {
+  public func children(sourceID: Int64, parentID: Int64?, order: ChildOrder) throws -> [Entry] {
     try pool.read { db in
-      try Row.fetchAll(
+      let order = switch order {
+      case .name: "ORDER BY entry.name ASC"
+      // `nameKey` breaks equal sizes, so one page never repeats.
+      case .sizeDescending: "ORDER BY entry.size DESC, entry.nameKey ASC"
+      }
+      return try Row.fetchAll(
         db,
         sql: """
           SELECT entry.*, source.id AS sourceID
           FROM source JOIN entry ON entry.scanID = source.currentScanID
           WHERE source.id = ? AND entry.parentID IS ?
-          ORDER BY entry.name
+          \(order)
           """,
         arguments: [sourceID, parentID]
       ).map(Self.entry)

@@ -222,9 +222,19 @@ public protocol ScanWriter: Sendable {
   func previousChildren(sourceID: Int64, folderPath: String) throws -> [Data: PreviousFile]
 }
 
+/// The order of the folder view of the browse screen.
+public enum ChildOrder: String, Sendable {
+  case name
+  case sizeDescending
+}
+
+public extension ChildOrder {
+  static let storageKey = "childOrder"
+}
+
 public protocol CatalogBrowser: Sendable {
   /// Gives the items of one folder in the live scan. A nil `parentID` is the source root.
-  func children(sourceID: Int64, parentID: Int64?) throws -> [Entry]
+  func children(sourceID: Int64, parentID: Int64?, order: ChildOrder) throws -> [Entry]
   /// Gives the preview keys that the live scans use.
   func previewKeys() throws -> Set<String>
   /// Gives the path of one entry from its source root, for example `a/b/c.txt`.

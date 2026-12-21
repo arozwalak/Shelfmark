@@ -32,7 +32,7 @@ struct ScannerTests {
     #expect(updates.last?.folders == 1)
     #expect(updates.last?.bytes == 7)
     #expect(try world.rootNames() == ["a", "c"])
-    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name).first)
     #expect(a.size == 3)
   }
 
@@ -89,11 +89,11 @@ struct ScannerTests {
     #expect(report.bytes == 1)
     #expect(report.unreadable == ["a"])
     #expect(try world.rootNames() == ["a", "top"])
-    let root = try world.catalog.children(sourceID: world.source.id, parentID: nil)
+    let root = try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name)
     #expect(root.first { $0.name == "top" }?.size == 1)
     let a = try #require(root.first { $0.name == "a" })
     // The carry-over of the unreadable folder keeps the stored data of the old rows.
-    let kept = try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+    let kept = try world.catalog.children(sourceID: world.source.id, parentID: a.id, order: .name)
     #expect(kept.map(\.name) == ["kept"])
     #expect(kept.first?.size == 3)
     #expect(kept.first?.fingerprint == Data([9]))
@@ -295,7 +295,7 @@ struct ScannerTests {
       enrichers: [FingerprintStub(), PreviewKeyStub()])
 
     let stored = try #require(
-      try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+      try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name).first)
     #expect(stored.fingerprint == Data([9]))
     #expect(stored.previewKey == "key-1")
   }
@@ -386,10 +386,10 @@ struct ScannerTests {
       enrichers: [FingerprintStub(), PreviewKeyStub()])
 
     #expect(report.unreadable == ["a/locked"])
-    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
-    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name).first)
+    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id, order: .name)
       .first { $0.name == "locked" })
-    let kept = try world.catalog.children(sourceID: world.source.id, parentID: locked.id)
+    let kept = try world.catalog.children(sourceID: world.source.id, parentID: locked.id, order: .name)
     #expect(kept.map(\.name) == ["gone"])
     #expect(kept.first?.size == 5)
     #expect(kept.first?.fingerprint == Data([9]))
@@ -416,10 +416,10 @@ struct ScannerTests {
       })
 
     #expect(report.unreadable == ["a/locked"])
-    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
-    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id)
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name).first)
+    let locked = try #require(try world.catalog.children(sourceID: world.source.id, parentID: a.id, order: .name)
       .first)
-    #expect(try world.catalog.children(sourceID: world.source.id, parentID: locked.id).map(\.name)
+    #expect(try world.catalog.children(sourceID: world.source.id, parentID: locked.id, order: .name).map(\.name)
       == [])
   }
 
@@ -441,9 +441,9 @@ struct ScannerTests {
         try visit(file("a/fresh", 1))
       })
 
-    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil).first)
+    let a = try #require(try world.catalog.children(sourceID: world.source.id, parentID: nil, order: .name).first)
     #expect(
-      try world.catalog.children(sourceID: world.source.id, parentID: a.id).map(\.name)
+      try world.catalog.children(sourceID: world.source.id, parentID: a.id, order: .name).map(\.name)
         == ["fresh"])
   }
 
@@ -465,9 +465,9 @@ struct ScannerTests {
     try world.scan(FakeWalker { _, _, _, visit in try visit(file("new", 1)) })
 
     #expect(try world.rootNames() == ["new"])
-    #expect(try world.catalog.children(sourceID: other.id, parentID: nil).map(\.name) == ["kept"])
+    #expect(try world.catalog.children(sourceID: other.id, parentID: nil, order: .name).map(\.name) == ["kept"])
     try world.catalog.finishScan(staged)
-    #expect(try world.catalog.children(sourceID: other.id, parentID: nil).map(\.name) == ["next"])
+    #expect(try world.catalog.children(sourceID: other.id, parentID: nil, order: .name).map(\.name) == ["next"])
   }
 }
 
@@ -558,11 +558,11 @@ private struct World {
   }
 
   func firstEntry() throws -> Entry {
-    try #require(try catalog.children(sourceID: source.id, parentID: nil).first)
+    try #require(try catalog.children(sourceID: source.id, parentID: nil, order: .name).first)
   }
 
   func rootNames() throws -> [String] {
-    try catalog.children(sourceID: source.id, parentID: nil).map(\.name)
+    try catalog.children(sourceID: source.id, parentID: nil, order: .name).map(\.name)
   }
 
   func remove() {
