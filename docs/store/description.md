@@ -1,6 +1,6 @@
 # App Store description for Shelfmark
 
-Paste into App Store Connect, field Description. The Name is "Shelfmark". The
+Paste into App Store Connect, field Description. The store Name is "Shelfmark — Disk Cataloger" (the plain name was taken in the store; the app itself is Shelfmark). The
 Subtitle (30 characters) can be "Disks, indexed and searchable". This text matches the
 banner tone: STORAGE INDEXER & FILE SEARCH.
 
