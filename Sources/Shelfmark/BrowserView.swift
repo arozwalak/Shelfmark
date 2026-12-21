@@ -38,10 +38,17 @@ struct BrowserView: View {
         }
       }
       .background(BlueprintBackground())
-      .navigationTitle(source.name)
-      .navigationSubtitle(
-        Text(model.roots[source.id]?.path ?? "Offline")
-          .foregroundStyle(theme.textSecondary))
+      .toolbar {
+        // The picker sits next to the source name, where the sort belongs.
+        ToolbarItem(placement: .principal) {
+          HStack(spacing: Theme.spacingM) {
+            Text(source.name).font(.headline)
+            Text(model.roots[source.id]?.path ?? "Offline")
+              .font(.caption).foregroundStyle(theme.textSecondary)
+            SortBar(order: $order)
+          }
+        }
+      }
     } else {
       ContentUnavailableView(
         "No Source Selected", systemImage: "sidebar.left",
@@ -208,7 +215,6 @@ private struct FolderOutline: View {
   /// The folder tree. The permanent inspector sits right of it.
   @ViewBuilder
   private var listColumn: some View {
-    SortBar(order: order)
     List(selection: $selection) {
       ForEach(tree.outline?.rows ?? []) { row in
         EntryRow(row: row, isHighlighted: selection == row.id) { tree.toggle(row) }
