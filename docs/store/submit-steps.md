@@ -76,10 +76,14 @@ platform macOS.
    Read the script's output line. It names the signing identity. The store path
    needs "Apple Distribution". Stop and fix the certificate when the line says
    anything else, such as "ad hoc".
-3. Embed the provisioning profile inside the bundle:
+3. Embed the provisioning profile inside the bundle, and set its mode to 644.
+   The embed must happen BEFORE the signing step: a file added to the bundle
+   after `codesign` breaks the resource seal, and the upload validator answers
+   with ITMS-90296 "App sandbox not enabled":
    ```
    cp <path>/Shelfmark_MAS.provisionprofile \
       build/Shelfmark.app/Contents/embedded.provisionprofile
+   chmod 644 build/Shelfmark.app/Contents/embedded.provisionprofile
    ```
 4. Package the app as the installer package. App Store delivery is a signed .pkg,
    not a zip of the .app:
