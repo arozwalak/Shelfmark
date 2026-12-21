@@ -51,7 +51,9 @@ struct SidebarView: View {
             .pillRowInsets()
         }
       }
-      .listStyle(.sidebar)
+      // Plain style: the sidebar style paints its own accent selection, which no
+      // tint can remove. The pill rows carry the whole visual themselves.
+      .listStyle(.plain)
       .scrollContentBackground(.hidden)
       // The accent tint would paint the stock selection highlight behind the pill.
       // The pill carries its own wash, so the row must stay clear.
