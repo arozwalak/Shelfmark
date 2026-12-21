@@ -38,15 +38,18 @@ struct BrowserView: View {
         }
       }
       .background(BlueprintBackground())
+      .navigationTitle(Text(source.name))
+      .navigationSubtitle(
+        Text(model.roots[source.id]?.path ?? "Offline")
+          .foregroundStyle(theme.textSecondary))
       .toolbar {
-        // The picker sits next to the source name, where the sort belongs.
-        ToolbarItem(placement: .principal) {
-          HStack(spacing: Theme.spacingM) {
-            Text(source.name).font(.headline)
-            Text(model.roots[source.id]?.path ?? "Offline")
-              .font(.caption).foregroundStyle(theme.textSecondary)
-            SortBar(order: $order)
+        ToolbarItemGroup(placement: .navigation) {
+          Picker("Sort", selection: $order) {
+            Text("Name").tag(ChildOrder.name)
+            Text("Size").tag(ChildOrder.sizeDescending)
           }
+          .pickerStyle(.segmented)
+          .frame(width: 130)
         }
       }
     } else {
